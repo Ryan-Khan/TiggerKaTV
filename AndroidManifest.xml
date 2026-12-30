@@ -46,7 +46,14 @@
             android:name=".SettingsActivity"
             android:label="TIGGER का टीवी Settings"
             android:screenOrientation="landscape"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize" />
+            android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize">
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.WIFI_SETTINGS" />
+                <action android:name="android.settings.BLUETOOTH_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true" android:directBootAware="true">
             <intent-filter android:priority="1000">

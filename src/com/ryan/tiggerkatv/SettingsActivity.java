@@ -101,6 +101,11 @@ public class SettingsActivity extends Activity {
     private View veilView;
     private TextView backPill, titleView, subView, clockView;
     private LinearLayout sidebar, rightPanel;
+    // Remember which right-pane control was focused so toggling NEVER jumps back to top!
+    private int pendingFocusIndex = -1;
+    private int currentRowCounter = 0;
+
+    private final List<View> rightFocusableViews = new ArrayList<View>();
     private final List<LinearLayout> navItems = new ArrayList<LinearLayout>();
     private Typeface monocraft, hindiFont;
     private final Handler handler = new Handler();
@@ -228,7 +233,7 @@ public class SettingsActivity extends Activity {
         titleCol.addView(titleView);
 
         subView = new TextView(this);
-        subView.setText("TIGGER का टीवी • v3.3");
+        subView.setText("TIGGER का टीवी • v3.4");
         subView.setTypeface(hindiFont, Typeface.BOLD);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleCol.addView(subView);
@@ -339,6 +344,9 @@ public class SettingsActivity extends Activity {
         loadWifiResults();
         applyTheme();
         int startTab = getIntent() != null ? getIntent().getIntExtra("open_tab", 0) : 0;
+        String act = getIntent() != null ? getIntent().getAction() : null;
+        if (Settings.ACTION_WIFI_SETTINGS.equals(act)) startTab = 2;
+        else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(act)) startTab = 3;
         if (startTab < 0 || startTab >= navItems.size()) startTab = 0;
         activeTab = startTab;
         renderRightPane();
@@ -474,6 +482,8 @@ public class SettingsActivity extends Activity {
 
     private void renderRightPane() {
         rightPanel.removeAllViews();
+        rightFocusableViews.clear();
+        currentRowCounter = 0;
         switch (activeTab) {
             case 0: renderAppearance(); break;
             case 1: renderDisplayFx(); break;
@@ -483,6 +493,22 @@ public class SettingsActivity extends Activity {
             case 5: renderSystem(); break;
             default: renderPower(); break;
         }
+        if (pendingFocusIndex >= 0 && !rightFocusableViews.isEmpty()) {
+            final int target = Math.min(pendingFocusIndex, rightFocusableViews.size() - 1);
+            pendingFocusIndex = -1;
+            rightPanel.post(new Runnable() {
+                @Override public void run() {
+                    if (target < rightFocusableViews.size()) {
+                        rightFocusableViews.get(target).requestFocus();
+                    }
+                }
+            });
+        }
+    }
+
+    private void rebuildKeepingFocus(int rowIdx) {
+        pendingFocusIndex = rowIdx;
+        renderRightPane();
     }
 
     // === TAB 0: APPEARANCE ===
@@ -551,12 +577,14 @@ public class SettingsActivity extends Activity {
                     v.animate().scaleX(hasFocus ? 1.035f : 1f).scaleY(hasFocus ? 1.035f : 1f).setDuration(110).start();
                 }
             });
+            final int cardIdx = currentRowCounter++;
+            rightFocusableViews.add(card);
             card.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     themeIdx = idx;
                     prefs().edit().putInt(KEY_THEME, themeIdx).apply();
                     applyTheme();
-                    renderRightPane();
+                    rebuildKeepingFocus(cardIdx);
                 }
             });
             grid.addView(card);
@@ -1089,6 +1117,8 @@ public class SettingsActivity extends Activity {
         badge.setPadding(dp(8), dp(3), dp(8), dp(3));
         row.addView(badge);
 
+        final int rowIdx = currentRowCounter++;
+        rightFocusableViews.add(row);
         styleActionRow(row, tvTag, tvTitle, tvSub, badge, t, false);
         row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
@@ -1097,7 +1127,10 @@ public class SettingsActivity extends Activity {
             }
         });
         row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (action != null) action.run(); }
+            @Override public void onClick(View v) {
+                pendingFocusIndex = rowIdx;
+                if (action != null) action.run();
+            }
         });
         rightPanel.addView(row);
     }

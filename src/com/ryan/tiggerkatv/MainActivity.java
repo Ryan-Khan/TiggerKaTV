@@ -16,6 +16,8 @@ import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Typeface;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -137,6 +139,7 @@ public class MainActivity extends Activity {
     private TextView heroHintView;
     private TextView clockView;
     private TextView themeBtn;
+    private TextView wifiPill;
     private TextView settingsBtn;
     private TextView powerBtn;
     private TextView dockLabelView;
@@ -225,6 +228,20 @@ public class MainActivity extends Activity {
 
         View spacer = new View(this);
         topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        // Inline Quick Wi-Fi Pill (opens in-app Wi-Fi tab directly — zero Amazon OS!)
+        wifiPill = makePill("WI-FI");
+        wifiPill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent i = new Intent(MainActivity.this, SettingsActivity.class);
+                i.putExtra("open_tab", 2);
+                startActivity(i);
+            }
+        });
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wLp.setMargins(0, 0, dp(10), 0);
+        topBar.addView(wifiPill, wLp);
 
         themeBtn = makePill("BG");
         themeBtn.setOnClickListener(new View.OnClickListener() {
@@ -580,9 +597,24 @@ public class MainActivity extends Activity {
                 }).start();
     }
 
+    private String getQuickWifiLabel() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm == null || !wm.isWifiEnabled()) return "WI-FI: OFF";
+            WifiInfo wi = wm.getConnectionInfo();
+            if (wi != null && wi.getNetworkId() != -1) {
+                String s = wi.getSSID().replace("\"", "");
+                if (s.length() > 10) s = s.substring(0, 10) + "…";
+                return "WI-FI: " + s;
+            }
+            return "WI-FI: ON";
+        } catch (Exception e) { return "WI-FI"; }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (wifiPill != null) wifiPill.setText(getQuickWifiLabel());
         int saved = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_THEME, 0) % THEMES.length;
         if (saved != themeIdx) {
             themeIdx = saved;
@@ -986,6 +1018,10 @@ public class MainActivity extends Activity {
         }
         stylePill(themeBtn, t, themeBtn.hasFocus());
         themeBtn.setText("BG: " + t.name);
+        if (wifiPill != null) {
+            stylePill(wifiPill, t, wifiPill.hasFocus());
+            wifiPill.setText(getQuickWifiLabel());
+        }
         stylePill(settingsBtn, t, settingsBtn.hasFocus());
         stylePill(powerBtn, t, powerBtn.hasFocus());
         for (FrameLayout card : cardFrames) {
