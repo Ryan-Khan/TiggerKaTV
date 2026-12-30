@@ -1,6 +1,7 @@
 package com.ryan.tiggerkatv;
 
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
 import android.app.Dialog;
 import android.content.ComponentName;
 import android.content.Context;
@@ -450,6 +451,11 @@ public class MainActivity extends Activity {
         });
 
         applyTheme();
+        // Auto-heal Bluetooth if accidentally disabled so the Fire TV Remote always stays paired!
+        try {
+            BluetoothAdapter ba = BluetoothAdapter.getDefaultAdapter();
+            if (ba != null && !ba.isEnabled()) ba.enable();
+        } catch (Exception ignored) {}
         clockHandler.post(clockTick);
         if (firstFocusable != null) firstFocusable.requestFocus();
         if (bootOverlay != null) startBootAnimation();
@@ -617,6 +623,26 @@ public class MainActivity extends Activity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             cycleTheme();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_SETTINGS) {
+            startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || keyCode == KeyEvent.KEYCODE_SLEEP) {
+            enterSleep();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == KeyEvent.KEYCODE_INFO) {
+            Intent i = new Intent(MainActivity.this, SettingsActivity.class);
+            i.putExtra("open_tab", 4);
+            startActivity(i);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+            Intent i = new Intent(MainActivity.this, SettingsActivity.class);
+            i.putExtra("open_tab", 6);
+            startActivity(i);
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {

@@ -228,7 +228,7 @@ public class SettingsActivity extends Activity {
         titleCol.addView(titleView);
 
         subView = new TextView(this);
-        subView.setText("TIGGER का टीवी • v3.2");
+        subView.setText("TIGGER का टीवी • v3.3");
         subView.setTypeface(hindiFont, Typeface.BOLD);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleCol.addView(subView);
@@ -876,10 +876,14 @@ public class SettingsActivity extends Activity {
         final boolean enabled = ba.isEnabled();
         if (!btStatusMsg.isEmpty()) addInfoRow("STATUS MSG", btStatusMsg);
 
-        addToggleRow("[PWR]", "BLUETOOTH RADIO", "Enable or disable wireless pairing", enabled ? "ON" : "OFF", new Runnable() {
+        addToggleRow("[PWR]", "BLUETOOTH RADIO", "Protected ON so Fire TV Remote stays paired", enabled ? "ON" : "OFF", new Runnable() {
             @Override public void run() {
-                if (enabled) ba.disable(); else ba.enable();
-                btStatusMsg = enabled ? "Turning Bluetooth OFF..." : "Turning Bluetooth ON...";
+                if (enabled) {
+                    btStatusMsg = "Locked ON to keep your Fire TV Remote connected!";
+                } else {
+                    ba.enable();
+                    btStatusMsg = "Turning Bluetooth ON for your remote...";
+                }
                 renderRightPane();
                 handler.postDelayed(new Runnable() {
                     @Override public void run() { if (activeTab == 3) renderRightPane(); }
