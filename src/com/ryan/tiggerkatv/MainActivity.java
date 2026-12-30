@@ -1,6 +1,8 @@
 package com.ryan.tiggerkatv;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,8 +14,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
-import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -25,6 +27,8 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -32,6 +36,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -76,7 +81,6 @@ public class MainActivity extends Activity {
     }
 
     private static final ThemeSpec[] THEMES = new ThemeSpec[] {
-        // Gentle translucent blur veil (NO heavy solid overlay!)
         new ThemeSpec("CREAM",    "archival_tv_color_cream.png", "archival_tv_color_cream_blur.png",
                 false, 0xFFE2D8C6, 0xFF1A1E1D, 0xFFC25826, 0xEEFFFDF8, 0xFFFFFDF8, 0x18E2D8C6, 0xFFC25826),
         new ThemeSpec("DARK",     "archival_tv_color_dark.png",  "archival_tv_color_dark_blur.png",
@@ -121,6 +125,8 @@ public class MainActivity extends Activity {
     private ImageView wallpaperView;
     private ImageView blurWallpaperView;
     private View frostTintView;
+    private View sleepOverlay;
+    private TextView sleepClockView;
     private LinearLayout heroBrandWrap;
     private TextView heroEnView;
     private TextView heroHiView;
@@ -129,6 +135,7 @@ public class MainActivity extends Activity {
     private TextView clockView;
     private TextView themeBtn;
     private TextView settingsBtn;
+    private TextView powerBtn;
     private TextView dockLabelView;
     private TextView appsHeaderView;
     private TextView moreHeaderView;
@@ -139,12 +146,13 @@ public class MainActivity extends Activity {
     private final List<TextView> fallbackLabels = new ArrayList<TextView>();
     private Typeface monocraft;
     private Typeface hindiFont;
+    private boolean sleeping = false;
     private final Handler clockHandler = new Handler();
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
-            if (clockView != null) {
-                clockView.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
-            }
+            String now = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+            if (clockView != null) clockView.setText(now);
+            if (sleepClockView != null) sleepClockView.setText(now);
             if (heroDateView != null) {
                 heroDateView.setText(new SimpleDateFormat("EEEE • dd MMM yyyy", Locale.US)
                         .format(new Date()).toUpperCase(Locale.US));
@@ -179,14 +187,14 @@ public class MainActivity extends Activity {
         root.addView(wallpaperView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Pre-blurred frosted-glass wallpaper layer (smoothly fades in on scroll!)
+        // Pre-blurred gentle bokeh wallpaper layer (smoothly fades in on scroll)
         blurWallpaperView = new ImageView(this);
         blurWallpaperView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         blurWallpaperView.setAlpha(0f);
         root.addView(blurWallpaperView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Soft tint veil that accompanies the frosted blur on scroll
+        // Light translucent tint veil
         frostTintView = new View(this);
         frostTintView.setAlpha(0f);
         root.addView(frostTintView, new FrameLayout.LayoutParams(
@@ -201,7 +209,6 @@ public class MainActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        // Generous TV overscan safe-zone padding so top bar & edges never clip!
         content.setPadding(dp(56), dp(42), dp(56), dp(52));
         content.setClipChildren(false);
         content.setClipToPadding(false);
@@ -226,16 +233,21 @@ public class MainActivity extends Activity {
 
         settingsBtn = makePill("SETTINGS");
         settingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                } catch (Exception ignored) {}
-            }
+            @Override public void onClick(View v) { showSettingsDialog(); }
         });
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sLp.setMargins(0, 0, dp(16), 0);
+        sLp.setMargins(0, 0, dp(10), 0);
         topBar.addView(settingsBtn, sLp);
+
+        powerBtn = makePill("POWER");
+        powerBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPowerDialog(); }
+        });
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pLp.setMargins(0, 0, dp(16), 0);
+        topBar.addView(powerBtn, pLp);
 
         clockView = new TextView(this);
         clockView.setTypeface(monocraft, Typeface.BOLD);
@@ -243,7 +255,7 @@ public class MainActivity extends Activity {
         topBar.addView(clockView);
         content.addView(topBar);
 
-        // === HERO OPENING SECTION (cinematic tvOS first screen!) ===
+        // === HERO OPENING SECTION ===
         heroBrandWrap = new LinearLayout(this);
         heroBrandWrap.setOrientation(LinearLayout.VERTICAL);
         heroBrandWrap.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -276,7 +288,7 @@ public class MainActivity extends Activity {
 
         content.addView(heroBrandWrap);
 
-        // === FAVORITES HERO DOCK (floating right at bottom of opening screen!) ===
+        // === FAVORITES HERO DOCK ===
         dockLabelView = new TextView(this);
         dockLabelView.setText("FAVORITES");
         dockLabelView.setTypeface(monocraft, Typeface.BOLD);
@@ -310,7 +322,6 @@ public class MainActivity extends Activity {
         }
         content.addView(heroDock);
 
-        // Subtle scroll-down hint at bottom of opening viewport
         heroHintView = new TextView(this);
         heroHintView.setText("▼  SCROLL FOR ALL APPS");
         heroHintView.setTypeface(monocraft, Typeface.BOLD);
@@ -320,7 +331,7 @@ public class MainActivity extends Activity {
         heroHintView.setPadding(0, dp(28), 0, dp(52));
         content.addView(heroHintView);
 
-        // === STREAMING LIBRARY (revealed smoothly over frosted-blur wallpaper!) ===
+        // === STREAMING LIBRARY ===
         appsHeaderView = new TextView(this);
         appsHeaderView.setText("STREAMING LIBRARY");
         appsHeaderView.setTypeface(monocraft, Typeface.BOLD);
@@ -344,7 +355,7 @@ public class MainActivity extends Activity {
         }
         content.addView(featGrid);
 
-        // === MORE APPS (clean cohesive rounded cards, skips ugly raw system icons!) ===
+        // === MORE APPS & TOOLS ===
         List<ResolveInfo> extras = queryExtraApps(pm, shownPkgs);
         if (!extras.isEmpty()) {
             moreHeaderView = new TextView(this);
@@ -375,9 +386,37 @@ public class MainActivity extends Activity {
 
         scroll.addView(content);
         root.addView(scroll);
+
+        // === OLED BLACK SLEEP STANDBY OVERLAY (wakes on any remote button!) ===
+        LinearLayout sleepBox = new LinearLayout(this);
+        sleepBox.setOrientation(LinearLayout.VERTICAL);
+        sleepBox.setGravity(Gravity.CENTER);
+        sleepBox.setBackgroundColor(0xFF000000);
+        sleepBox.setVisibility(View.GONE);
+        sleepBox.setClickable(true);
+        sleepBox.setFocusable(true);
+        sleepClockView = new TextView(this);
+        sleepClockView.setTypeface(monocraft, Typeface.BOLD);
+        sleepClockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 42);
+        sleepClockView.setTextColor(0x28FFFFFF);
+        sleepBox.addView(sleepClockView);
+        TextView wakeHint = new TextView(this);
+        wakeHint.setText("PRESS ANY KEY TO WAKE");
+        wakeHint.setTypeface(monocraft, Typeface.BOLD);
+        wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        wakeHint.setLetterSpacing(0.16f);
+        wakeHint.setTextColor(0x22FFFFFF);
+        wakeHint.setPadding(0, dp(14), 0, 0);
+        sleepBox.addView(wakeHint);
+        sleepBox.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { exitSleep(); }
+        });
+        sleepOverlay = sleepBox;
+        root.addView(sleepOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         setContentView(root);
 
-        // Smoothly cross-fade frosted blur + gentle parallax as you scroll past the hero Home Screen!
         scroll.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
             @Override public void onScrollChanged() {
                 float sy = scroll.getScrollY();
@@ -403,6 +442,17 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (sleeping) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                exitSleep();
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             cycleTheme();
@@ -412,6 +462,178 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    private void enterSleep() {
+        sleeping = true;
+        sleepOverlay.setAlpha(0f);
+        sleepOverlay.setVisibility(View.VISIBLE);
+        sleepOverlay.requestFocus();
+        sleepOverlay.animate().alpha(1f).setDuration(300).start();
+    }
+
+    private void exitSleep() {
+        sleeping = false;
+        sleepOverlay.animate().alpha(0f).setDuration(220).withEndAction(new Runnable() {
+            @Override public void run() {
+                sleepOverlay.setVisibility(View.GONE);
+            }
+        }).start();
+    }
+
+    private Dialog createThemedDialog(String title, String subtitle) {
+        ThemeSpec t = THEMES[themeIdx];
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(28), dp(24), dp(28), dp(24));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(t.dark ? 0xF2171B1A : 0xF7F5EFE4);
+        bg.setStroke(dp(2), t.accent);
+        box.setBackground(bg);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTypeface(monocraft, Typeface.BOLD);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        tvTitle.setTextColor(t.ink);
+        tvTitle.setLetterSpacing(0.08f);
+        box.addView(tvTitle);
+
+        TextView tvSub = new TextView(this);
+        tvSub.setText(subtitle);
+        tvSub.setTypeface(monocraft, Typeface.BOLD);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvSub.setTextColor(t.accent);
+        tvSub.setLetterSpacing(0.12f);
+        tvSub.setPadding(0, dp(4), 0, dp(16));
+        box.addView(tvSub);
+
+        dlg.setContentView(box);
+        Window win = dlg.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            win.setLayout(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT);
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            win.setDimAmount(0.55f);
+        }
+        return dlg;
+    }
+
+    private void addModalButton(LinearLayout box, final Dialog dlg, String label, final Runnable action) {
+        final ThemeSpec t = THEMES[themeIdx];
+        final TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setTypeface(monocraft, Typeface.BOLD);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        btn.setFocusable(true);
+        btn.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        btn.setLayoutParams(lp);
+        styleModalBtn(btn, t, false);
+        btn.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                styleModalBtn(btn, THEMES[themeIdx], hasFocus);
+                v.animate().scaleX(hasFocus ? 1.03f : 1f).scaleY(hasFocus ? 1.03f : 1f)
+                        .setDuration(120).start();
+            }
+        });
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dlg.dismiss();
+                if (action != null) action.run();
+            }
+        });
+        box.addView(btn);
+    }
+
+    private void styleModalBtn(TextView btn, ThemeSpec t, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        if (focused) {
+            bg.setColor(t.accent);
+            bg.setStroke(dp(2), t.ink);
+            btn.setTextColor(Color.WHITE);
+        } else {
+            bg.setColor(t.dark ? 0xFF232927 : 0xFFEAE2D3);
+            bg.setStroke(dp(1), t.dark ? 0x33FFFFFF : 0x22000000);
+            btn.setTextColor(t.ink);
+        }
+        btn.setBackground(bg);
+    }
+
+    private void openFireSetting(String className, String fallbackAction) {
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName("com.amazon.tv.settings.v2", className));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {}
+        try {
+            startActivity(new Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            Toast.makeText(this, "Unavailable on this Fire OS build", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showSettingsDialog() {
+        final Dialog dlg = createThemedDialog("SETTINGS", "TIGGER का टीवी • QUICK SYSTEM MENU");
+        LinearLayout box = (LinearLayout) ((ViewGroup) dlg.findViewById(android.R.id.content)).getChildAt(0);
+        addModalButton(box, dlg, "WI-FI & NETWORK", new Runnable() {
+            @Override public void run() {
+                openFireSetting("com.amazon.tv.settings.v2.tv.network.NetworkActivity", Settings.ACTION_WIFI_SETTINGS);
+            }
+        });
+        addModalButton(box, dlg, "DISPLAY & SOUNDS", new Runnable() {
+            @Override public void run() {
+                openFireSetting("com.amazon.tv.settings.v2.tv.display_sounds.DisplayAndSoundsActivity", Settings.ACTION_DISPLAY_SETTINGS);
+            }
+        });
+        addModalButton(box, dlg, "BLUETOOTH & REMOTES", new Runnable() {
+            @Override public void run() {
+                openFireSetting("com.amazon.tv.settings.v2.tv.controllers_bluetooth_devices.ControllersAndBluetoothActivity", Settings.ACTION_BLUETOOTH_SETTINGS);
+            }
+        });
+        addModalButton(box, dlg, "APPLICATIONS", new Runnable() {
+            @Override public void run() {
+                openFireSetting("com.amazon.tv.settings.v2.tv.applications.ApplicationsActivity", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS);
+            }
+        });
+        addModalButton(box, dlg, "MY FIRE TV / DEVICE", new Runnable() {
+            @Override public void run() {
+                openFireSetting("com.amazon.tv.settings.v2.tv.device.DeviceActivity", Settings.ACTION_DEVICE_INFO_SETTINGS);
+            }
+        });
+        addModalButton(box, dlg, "SWITCH THEME (BG: " + THEMES[themeIdx].name + ")", new Runnable() {
+            @Override public void run() { cycleTheme(); }
+        });
+        addModalButton(box, dlg, "CLOSE", null);
+        dlg.show();
+    }
+
+    private void showPowerDialog() {
+        final Dialog dlg = createThemedDialog("POWER", "ACTIVE THEME: " + THEMES[themeIdx].name);
+        LinearLayout box = (LinearLayout) ((ViewGroup) dlg.findViewById(android.R.id.content)).getChildAt(0);
+        addModalButton(box, dlg, "SLEEP SCREEN (STANDBY)", new Runnable() {
+            @Override public void run() { enterSleep(); }
+        });
+        addModalButton(box, dlg, "RESTART / DEVICE OPTIONS", new Runnable() {
+            @Override public void run() {
+                openFireSetting("com.amazon.tv.settings.v2.tv.device.DeviceActivity", Settings.ACTION_DEVICE_INFO_SETTINGS);
+            }
+        });
+        addModalButton(box, dlg, "RELOAD LAUNCHER", new Runnable() {
+            @Override public void run() { recreate(); }
+        });
+        addModalButton(box, dlg, "CANCEL", null);
+        dlg.show();
     }
 
     private void cycleTheme() {
@@ -455,10 +677,10 @@ public class MainActivity extends Activity {
         stylePill(themeBtn, t, themeBtn.hasFocus());
         themeBtn.setText("BG: " + t.name);
         stylePill(settingsBtn, t, settingsBtn.hasFocus());
+        stylePill(powerBtn, t, powerBtn.hasFocus());
         for (FrameLayout card : cardFrames) {
             styleCardBorder(card, t, card.hasFocus());
         }
-        // Apply per-theme icon color tint / filter so EVERY theme feels bespoke!
         ColorMatrixColorFilter iconFilter = buildIconFilter(t);
         for (ImageView iv : assetIconViews) {
             iv.setColorFilter(iconFilter);
@@ -481,7 +703,6 @@ public class MainActivity extends Activity {
     private ColorMatrixColorFilter buildIconFilter(ThemeSpec t) {
         ColorMatrix cm = new ColorMatrix();
         if (t.name.equals("MONO BLK")) {
-            // Crisp inverted-friendly B&W with subtle brightness trim
             cm.setSaturation(0f);
             float[] scale = new float[] {
                 -0.88f, 0, 0, 0, 232,
@@ -491,7 +712,6 @@ public class MainActivity extends Activity {
             };
             cm.postConcat(new ColorMatrix(scale));
         } else if (t.name.equals("MONO WHT")) {
-            // Crisp high-contrast archival B&W
             cm.setSaturation(0f);
             float[] contrast = new float[] {
                 1.12f, 0, 0, 0, -14,
@@ -501,7 +721,6 @@ public class MainActivity extends Activity {
             };
             cm.postConcat(new ColorMatrix(contrast));
         } else if (t.name.equals("DARK")) {
-            // Cozy inverted dark-slate card tint with preserved vibrant logo hues!
             float[] warmDark = new float[] {
                 0.86f, 0, 0, 0, -18,
                 0, 0.88f, 0, 0, -14,
@@ -510,7 +729,6 @@ public class MainActivity extends Activity {
             };
             cm.set(warmDark);
         } else {
-            // CREAM: crisp warm ivory pop
             cm.setSaturation(1.06f);
         }
         return new ColorMatrixColorFilter(cm);
@@ -659,7 +877,6 @@ public class MainActivity extends Activity {
         Intent lean = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(lean, 0)) {
             String pkg = ri.activityInfo.packageName;
-            // Skip duplicate generic launcher wrappers & raw Android stub packages
             if (pkg.contains("projengmenu") || pkg.contains("shoptv") || pkg.contains("spiderpork")) continue;
             if (seen.add(pkg)) out.add(ri);
         }
