@@ -13,7 +13,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.provider.Settings;
@@ -22,6 +21,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -46,29 +46,41 @@ public class MainActivity extends Activity {
     private static class ThemeSpec {
         final String name;
         final String wallpaper;
+        final String blurred;
         final boolean dark;
         final int bgFallback;
         final int ink;
         final int accent;
         final int pillBg;
+        final int cardBg;
+        final int scrollerTint;
         final int focusRing;
-        ThemeSpec(String name, String wallpaper, boolean dark, int bgFallback, int ink, int accent, int pillBg, int focusRing) {
+        ThemeSpec(String name, String wallpaper, String blurred, boolean dark,
+                  int bgFallback, int ink, int accent, int pillBg, int cardBg,
+                  int scrollerTint, int focusRing) {
             this.name = name;
             this.wallpaper = wallpaper;
+            this.blurred = blurred;
             this.dark = dark;
             this.bgFallback = bgFallback;
             this.ink = ink;
             this.accent = accent;
             this.pillBg = pillBg;
+            this.cardBg = cardBg;
+            this.scrollerTint = scrollerTint;
             this.focusRing = focusRing;
         }
     }
 
     private static final ThemeSpec[] THEMES = new ThemeSpec[] {
-        new ThemeSpec("CREAM",    "archival_tv_color_cream.png", false, 0xFFF4EFE4, 0xFF1A1E1D, 0xFFC25826, 0xCCFFFFFF, 0xFFC25826),
-        new ThemeSpec("DARK",     "archival_tv_color_dark.png",  true,  0xFF121615, 0xFFF1EADA, 0xFFD97742, 0x881A1F1E, 0xFFD97742),
-        new ThemeSpec("MONO BLK", "archival_tv_dark.png",        true,  0xFF0D0D0F, 0xFFEEEEF0, 0xFFEEEEEE, 0x8818181B, 0xFFEEEEEE),
-        new ThemeSpec("MONO WHT", "archival_tv_light.png",       false, 0xFFF5F5F2, 0xFF101012, 0xFF101012, 0xCCFFFFFF, 0xFF101012),
+        new ThemeSpec("CREAM",    "archival_tv_color_cream.png", "archival_tv_color_cream_blur.png",
+                false, 0xFFF4EFE4, 0xFF1A1E1D, 0xFFC25826, 0xD8FFFFFF, 0xFFF5EFE4, 0x70F4EFE4, 0xFFC25826),
+        new ThemeSpec("DARK",     "archival_tv_color_dark.png",  "archival_tv_color_dark_blur.png",
+                true,  0xFF121615, 0xFFF1EADA, 0xFFD97742, 0x991A1F1E, 0xFF222826, 0x80101413, 0xFFD97742),
+        new ThemeSpec("MONO BLK", "archival_tv_dark.png",        "archival_tv_dark_blur.png",
+                true,  0xFF0D0D0F, 0xFFEEEEF0, 0xFFEEEEEE, 0x9918181B, 0xFF1D1D20, 0x800D0D0F, 0xFFEEEEEE),
+        new ThemeSpec("MONO WHT", "archival_tv_light.png",       "archival_tv_light_blur.png",
+                false, 0xFFF5F5F2, 0xFF101012, 0xFF101012, 0xD8FFFFFF, 0xFFF6F6F3, 0x70F5F5F2, 0xFF101012),
     };
 
     private static class AppEntry {
@@ -82,12 +94,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final AppEntry[] FEATURED = new AppEntry[] {
-        new AppEntry("Prime Video", "com.amazon.firebat",                "icons/prime_video.png"),
-        new AppEntry("Netflix",     "com.netflix.ninja",                 "icons/netflix.png"),
-        new AppEntry("YouTube",     "com.amazon.firetv.youtube",         "icons/youtube.png"),
-        new AppEntry("JioHotstar",  "in.startv.hotstar",                 "icons/jiohotstar.png"),
-        new AppEntry("Apple TV",    "com.apple.atve.amazon.appletv",     "icons/apple_tv.png"),
+    private static final AppEntry[] HERO_DOCK = new AppEntry[] {
+        new AppEntry("Prime Video", "com.amazon.firebat",            "icons/prime_video.png"),
+        new AppEntry("Netflix",     "com.netflix.ninja",             "icons/netflix.png"),
+        new AppEntry("YouTube",     "com.amazon.firetv.youtube",     "icons/youtube.png"),
+        new AppEntry("JioHotstar",  "in.startv.hotstar",             "icons/jiohotstar.png"),
+        new AppEntry("Apple TV",    "com.apple.atve.amazon.appletv", "icons/apple_tv.png"),
+    };
+
+    private static final AppEntry[] ALL_PIXEL_APPS = new AppEntry[] {
         new AppEntry("Disney+",     "com.disney.disneyplus",             "icons/disney_plus.png"),
         new AppEntry("Spotify",     "com.spotify.tv.android",            "icons/spotify.png"),
         new AppEntry("JioCinema",   "com.jio.media.stb.ondemand",        "icons/jiocinema.png"),
@@ -100,14 +115,22 @@ public class MainActivity extends Activity {
 
     private int themeIdx = 0;
     private ImageView wallpaperView;
-    private TextView brandEnView;
-    private TextView brandHiView;
+    private ImageView blurWallpaperView;
+    private View frostTintView;
+    private LinearLayout heroBrandWrap;
+    private TextView heroEnView;
+    private TextView heroHiView;
+    private TextView heroDateView;
+    private TextView heroHintView;
     private TextView clockView;
     private TextView themeBtn;
     private TextView settingsBtn;
+    private TextView dockLabelView;
     private TextView appsHeaderView;
     private TextView moreHeaderView;
     private final List<FrameLayout> cardFrames = new ArrayList<FrameLayout>();
+    private final List<LinearLayout> fallbackInners = new ArrayList<LinearLayout>();
+    private final List<TextView> fallbackLabels = new ArrayList<TextView>();
     private Typeface monocraft;
     private Typeface hindiFont;
     private final Handler clockHandler = new Handler();
@@ -115,6 +138,10 @@ public class MainActivity extends Activity {
         @Override public void run() {
             if (clockView != null) {
                 clockView.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
+            }
+            if (heroDateView != null) {
+                heroDateView.setText(new SimpleDateFormat("EEEE • dd MMM yyyy", Locale.US)
+                        .format(new Date()).toUpperCase(Locale.US));
             }
             clockHandler.postDelayed(this, 15000);
         }
@@ -140,57 +167,55 @@ public class MainActivity extends Activity {
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Base crisp wallpaper layer
         wallpaperView = new ImageView(this);
         wallpaperView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(wallpaperView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ScrollView scroll = new ScrollView(this);
+        // Pre-blurred frosted-glass wallpaper layer (smoothly fades in on scroll!)
+        blurWallpaperView = new ImageView(this);
+        blurWallpaperView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        blurWallpaperView.setAlpha(0f);
+        root.addView(blurWallpaperView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Soft tint veil that accompanies the frosted blur on scroll
+        frostTintView = new View(this);
+        frostTintView.setAlpha(0f);
+        root.addView(frostTintView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Main smooth scroll container
+        final ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setClipToPadding(false);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(44), dp(26), dp(44), dp(36));
+        content.setPadding(dp(44), dp(24), dp(44), dp(48));
         content.setClipChildren(false);
         content.setClipToPadding(false);
 
-        // === TOP HEADER: TIGGER का टीवी ===
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), 0, dp(4), dp(18));
+        // === TOP STATUS BAR ===
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(4), 0, dp(4), 0);
 
-        LinearLayout brandRow = new LinearLayout(this);
-        brandRow.setOrientation(LinearLayout.HORIZONTAL);
-        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+        View spacer = new View(this);
+        topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        brandEnView = new TextView(this);
-        brandEnView.setText("TIGGER ");
-        brandEnView.setTypeface(monocraft, Typeface.BOLD);
-        brandEnView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
-        brandEnView.setLetterSpacing(0.06f);
-        brandRow.addView(brandEnView);
-
-        brandHiView = new TextView(this);
-        brandHiView.setText("का टीवी");
-        brandHiView.setTypeface(hindiFont, Typeface.BOLD);
-        brandHiView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 29);
-        brandRow.addView(brandHiView);
-
-        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        header.addView(brandRow, brandLp);
-
-        themeBtn = makePill("THEME");
+        themeBtn = makePill("BG");
         themeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleTheme(); }
         });
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tLp.setMargins(0, 0, dp(10), 0);
-        header.addView(themeBtn, tLp);
+        topBar.addView(themeBtn, tLp);
 
         settingsBtn = makePill("SETTINGS");
         settingsBtn.setOnClickListener(new View.OnClickListener() {
@@ -203,58 +228,124 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sLp.setMargins(0, 0, dp(16), 0);
-        header.addView(settingsBtn, sLp);
+        topBar.addView(settingsBtn, sLp);
 
         clockView = new TextView(this);
         clockView.setTypeface(monocraft, Typeface.BOLD);
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        header.addView(clockView);
+        topBar.addView(clockView);
+        content.addView(topBar);
 
-        content.addView(header);
+        // === HERO OPENING SECTION (cinematic tvOS first screen!) ===
+        heroBrandWrap = new LinearLayout(this);
+        heroBrandWrap.setOrientation(LinearLayout.VERTICAL);
+        heroBrandWrap.setGravity(Gravity.CENTER_HORIZONTAL);
+        heroBrandWrap.setPadding(0, dp(68), 0, dp(72));
 
-        // === FEATURED PIXEL-ART APPS ===
-        appsHeaderView = new TextView(this);
-        appsHeaderView.setText("TV APPS");
-        appsHeaderView.setTypeface(monocraft, Typeface.BOLD);
-        appsHeaderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        appsHeaderView.setLetterSpacing(0.14f);
-        appsHeaderView.setPadding(dp(6), dp(2), 0, dp(8));
-        content.addView(appsHeaderView);
+        LinearLayout heroTitleRow = new LinearLayout(this);
+        heroTitleRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        heroEnView = new TextView(this);
+        heroEnView.setText("TIGGER ");
+        heroEnView.setTypeface(monocraft, Typeface.BOLD);
+        heroEnView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
+        heroEnView.setLetterSpacing(0.08f);
+        heroTitleRow.addView(heroEnView);
+
+        heroHiView = new TextView(this);
+        heroHiView.setText("का टीवी");
+        heroHiView.setTypeface(hindiFont, Typeface.BOLD);
+        heroHiView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 50);
+        heroTitleRow.addView(heroHiView);
+        heroBrandWrap.addView(heroTitleRow);
+
+        heroDateView = new TextView(this);
+        heroDateView.setTypeface(monocraft, Typeface.BOLD);
+        heroDateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        heroDateView.setLetterSpacing(0.16f);
+        heroDateView.setPadding(0, dp(8), 0, 0);
+        heroBrandWrap.addView(heroDateView);
+
+        content.addView(heroBrandWrap);
+
+        // === FAVORITES HERO DOCK (floating right at bottom of opening screen!) ===
+        dockLabelView = new TextView(this);
+        dockLabelView.setText("FAVORITES");
+        dockLabelView.setTypeface(monocraft, Typeface.BOLD);
+        dockLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        dockLabelView.setLetterSpacing(0.18f);
+        dockLabelView.setPadding(dp(8), 0, 0, dp(8));
+        content.addView(dockLabelView);
 
         PackageManager pm = getPackageManager();
         Set<String> shownPkgs = new HashSet<String>();
         shownPkgs.add(getPackageName());
+
+        int cardW = dp(166);
+        int cardH = dp(93);
+        int gap = dp(12);
+
+        GridLayout heroDock = new GridLayout(this);
+        heroDock.setColumnCount(5);
+        heroDock.setClipChildren(false);
+        heroDock.setClipToPadding(false);
+
+        View firstFocusable = null;
+        for (AppEntry entry : HERO_DOCK) {
+            Intent launch = getLaunchIntent(pm, entry.pkg);
+            if (launch == null) continue;
+            shownPkgs.add(entry.pkg);
+            FrameLayout card = buildAssetCard(entry, launch, cardW, cardH, gap);
+            heroDock.addView(card);
+            cardFrames.add(card);
+            if (firstFocusable == null) firstFocusable = card;
+        }
+        content.addView(heroDock);
+
+        // Subtle scroll-down hint at bottom of opening viewport
+        heroHintView = new TextView(this);
+        heroHintView.setText("▼  SCROLL FOR ALL APPS");
+        heroHintView.setTypeface(monocraft, Typeface.BOLD);
+        heroHintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        heroHintView.setLetterSpacing(0.16f);
+        heroHintView.setGravity(Gravity.CENTER);
+        heroHintView.setPadding(0, dp(28), 0, dp(52));
+        content.addView(heroHintView);
+
+        // === STREAMING LIBRARY (revealed smoothly over frosted-blur wallpaper!) ===
+        appsHeaderView = new TextView(this);
+        appsHeaderView.setText("STREAMING LIBRARY");
+        appsHeaderView.setTypeface(monocraft, Typeface.BOLD);
+        appsHeaderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        appsHeaderView.setLetterSpacing(0.16f);
+        appsHeaderView.setPadding(dp(8), dp(8), 0, dp(10));
+        content.addView(appsHeaderView);
 
         GridLayout featGrid = new GridLayout(this);
         featGrid.setColumnCount(5);
         featGrid.setClipChildren(false);
         featGrid.setClipToPadding(false);
 
-        int cardW = dp(166);
-        int cardH = dp(93);
-        int gap = dp(12);
-
-        View firstFocusable = null;
-        for (AppEntry entry : FEATURED) {
+        for (AppEntry entry : ALL_PIXEL_APPS) {
             Intent launch = getLaunchIntent(pm, entry.pkg);
             if (launch == null) continue;
             shownPkgs.add(entry.pkg);
             FrameLayout card = buildAssetCard(entry, launch, cardW, cardH, gap);
             featGrid.addView(card);
             cardFrames.add(card);
-            if (firstFocusable == null) firstFocusable = card;
         }
         content.addView(featGrid);
 
-        // === MORE INSTALLED APPS ===
+        // === MORE APPS (clean cohesive rounded cards, skips ugly raw system icons!) ===
         List<ResolveInfo> extras = queryExtraApps(pm, shownPkgs);
         if (!extras.isEmpty()) {
             moreHeaderView = new TextView(this);
-            moreHeaderView.setText("MORE APPS");
+            moreHeaderView.setText("MORE APPS & TOOLS");
             moreHeaderView.setTypeface(monocraft, Typeface.BOLD);
             moreHeaderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            moreHeaderView.setLetterSpacing(0.14f);
-            moreHeaderView.setPadding(dp(6), dp(22), 0, dp(8));
+            moreHeaderView.setLetterSpacing(0.16f);
+            moreHeaderView.setPadding(dp(8), dp(26), 0, dp(10));
             content.addView(moreHeaderView);
 
             GridLayout moreGrid = new GridLayout(this);
@@ -266,6 +357,7 @@ public class MainActivity extends Activity {
                 Intent launch = getLaunchIntent(pm, pkg);
                 if (launch == null) continue;
                 String label = ri.loadLabel(pm).toString();
+                if (pkg.contains("aftvnews.loader")) label = "LOAD APK";
                 Drawable icon = ri.loadIcon(pm);
                 FrameLayout card = buildFallbackCard(label, icon, launch, cardW, cardH, gap);
                 moreGrid.addView(card);
@@ -277,6 +369,20 @@ public class MainActivity extends Activity {
         scroll.addView(content);
         root.addView(scroll);
         setContentView(root);
+
+        // Smoothly cross-fade frosted blur + gentle parallax as you scroll past the hero Home Screen!
+        scroll.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            @Override public void onScrollChanged() {
+                float sy = scroll.getScrollY();
+                float maxFade = dp(240);
+                float t = Math.max(0f, Math.min(1f, sy / maxFade));
+                blurWallpaperView.setAlpha(t);
+                frostTintView.setAlpha(t);
+                heroBrandWrap.setAlpha(1f - t * 0.72f);
+                heroBrandWrap.setTranslationY(-sy * 0.22f);
+                heroHintView.setAlpha(Math.max(0f, 1f - t * 2.2f));
+            }
+        });
 
         applyTheme();
         clockHandler.post(clockTick);
@@ -296,7 +402,7 @@ public class MainActivity extends Activity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            return true; // home screen stays home
+            return true;
         }
         return super.onKeyDown(keyCode, event);
     }
@@ -316,20 +422,44 @@ public class MainActivity extends Activity {
             wallpaperView.setImageDrawable(null);
             wallpaperView.setBackgroundColor(t.bgFallback);
         }
-        brandEnView.setTextColor(t.ink);
-        brandHiView.setTextColor(t.accent);
+        try {
+            Bitmap bl = BitmapFactory.decodeStream(getAssets().open("wallpapers/" + t.blurred));
+            blurWallpaperView.setImageBitmap(bl);
+        } catch (Exception e) {
+            blurWallpaperView.setImageDrawable(null);
+        }
+        frostTintView.setBackgroundColor(t.scrollerTint);
+
+        heroEnView.setTextColor(t.ink);
+        heroHiView.setTextColor(t.accent);
+        heroDateView.setTextColor(t.ink);
+        heroDateView.setAlpha(0.68f);
+        heroHintView.setTextColor(t.ink);
+        heroHintView.setAlpha(0.55f);
         clockView.setTextColor(t.ink);
+        dockLabelView.setTextColor(t.ink);
+        dockLabelView.setAlpha(0.72f);
         appsHeaderView.setTextColor(t.ink);
-        appsHeaderView.setAlpha(0.72f);
+        appsHeaderView.setAlpha(0.75f);
         if (moreHeaderView != null) {
             moreHeaderView.setTextColor(t.ink);
-            moreHeaderView.setAlpha(0.72f);
+            moreHeaderView.setAlpha(0.75f);
         }
         stylePill(themeBtn, t, themeBtn.hasFocus());
         themeBtn.setText("BG: " + t.name);
         stylePill(settingsBtn, t, settingsBtn.hasFocus());
         for (FrameLayout card : cardFrames) {
             styleCardBorder(card, t, card.hasFocus());
+        }
+        for (LinearLayout inner : fallbackInners) {
+            GradientDrawable ibg = new GradientDrawable();
+            ibg.setCornerRadius(dp(11));
+            ibg.setColor(t.cardBg);
+            ibg.setStroke(dp(1), t.dark ? 0x33FFFFFF : 0x22000000);
+            inner.setBackground(ibg);
+        }
+        for (TextView lbl : fallbackLabels) {
+            lbl.setTextColor(t.ink);
         }
     }
 
@@ -344,8 +474,8 @@ public class MainActivity extends Activity {
         tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 stylePill(tv, THEMES[themeIdx], hasFocus);
-                v.animate().scaleX(hasFocus ? 1.07f : 1.0f).scaleY(hasFocus ? 1.07f : 1.0f)
-                        .setDuration(140).setInterpolator(new DecelerateInterpolator()).start();
+                v.animate().scaleX(hasFocus ? 1.08f : 1.0f).scaleY(hasFocus ? 1.08f : 1.0f)
+                        .setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
             }
         });
         return tv;
@@ -405,23 +535,20 @@ public class MainActivity extends Activity {
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setGravity(Gravity.CENTER);
-        GradientDrawable ibg = new GradientDrawable();
-        ibg.setCornerRadius(dp(11));
-        ibg.setColor(0xFFF5EFE4);
-        inner.setBackground(ibg);
+        fallbackInners.add(inner);
 
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        inner.addView(iv, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        inner.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         TextView tv = new TextView(this);
-        tv.setText(label);
+        tv.setText(label.toUpperCase(Locale.US));
         tv.setTypeface(monocraft, Typeface.BOLD);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        tv.setTextColor(0xFF1A1E1D);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
         tv.setSingleLine(true);
-        tv.setPadding(dp(6), dp(4), dp(6), 0);
+        tv.setPadding(dp(8), dp(6), dp(8), 0);
+        fallbackLabels.add(tv);
         inner.addView(tv);
 
         card.addView(inner, new FrameLayout.LayoutParams(
@@ -438,7 +565,7 @@ public class MainActivity extends Activity {
                 styleCardBorder(card, THEMES[themeIdx], hasFocus);
                 float s = hasFocus ? 1.11f : 1.0f;
                 v.animate().scaleX(s).scaleY(s).translationZ(hasFocus ? dp(14) : 0f)
-                        .setDuration(170).setInterpolator(new DecelerateInterpolator()).start();
+                        .setDuration(175).setInterpolator(new DecelerateInterpolator()).start();
             }
         });
         card.setOnClickListener(new View.OnClickListener() {
@@ -476,15 +603,16 @@ public class MainActivity extends Activity {
         Intent lean = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(lean, 0)) {
             String pkg = ri.activityInfo.packageName;
+            // Skip duplicate generic launcher wrappers & raw Android stub packages
+            if (pkg.contains("projengmenu") || pkg.contains("shoptv") || pkg.contains("spiderpork")) continue;
             if (seen.add(pkg)) out.add(ri);
         }
-        // Include user-installed sideloaded tools (like Downloader / Load APK)
         Intent norm = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(norm, 0)) {
             String pkg = ri.activityInfo.packageName;
             if (seen.contains(pkg)) continue;
             if ((ri.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
-                if (pkg.contains("projengmenu")) continue;
+                if (pkg.contains("projengmenu") || pkg.contains("shoptv") || pkg.contains("spiderpork")) continue;
                 seen.add(pkg);
                 out.add(ri);
             }
