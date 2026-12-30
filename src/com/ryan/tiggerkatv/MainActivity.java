@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
         powerBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Intent i = new Intent(MainActivity.this, SettingsActivity.class);
-                i.putExtra("open_tab", 3);
+                i.putExtra("open_tab", 5);
                 startActivity(i);
             }
         });
@@ -424,7 +424,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // === R36S / NOKIA-INSPIRED ARCHIVAL BOOT SPLASH (theme-matched, 1.5s, skippable) ===
-        boolean skipBoot = getIntent() != null && getIntent().getBooleanExtra("enter_sleep", false);
+        boolean bootEnabled = sp.getBoolean(SettingsActivity.KEY_BOOT_ON, true);
+        boolean skipBoot = !bootEnabled || (getIntent() != null && getIntent().getBooleanExtra("enter_sleep", false));
         if (!skipBoot) {
             bootOverlay = buildBootSplash();
             root.addView(bootOverlay, new FrameLayout.LayoutParams(
@@ -438,8 +439,9 @@ public class MainActivity extends Activity {
                 float sy = scroll.getScrollY();
                 float maxFade = dp(240);
                 float t = Math.max(0f, Math.min(1f, sy / maxFade));
-                blurWallpaperView.setAlpha(t);
-                frostTintView.setAlpha(t);
+                boolean blurOn = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SettingsActivity.KEY_BLUR_ON, true);
+                blurWallpaperView.setAlpha(blurOn ? t : 0f);
+                frostTintView.setAlpha(blurOn ? t : 0f);
                 heroBrandWrap.setAlpha(1f - t * 0.72f);
                 heroBrandWrap.setTranslationY(-sy * 0.22f);
                 heroHintView.setAlpha(Math.max(0f, 1f - t * 2.2f));
@@ -1117,9 +1119,11 @@ public class MainActivity extends Activity {
         card.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 styleCardBorder(card, THEMES[themeIdx], hasFocus);
+                int mode = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(SettingsActivity.KEY_ANIM_MODE, 0);
+                int dur = mode == 0 ? 130 : (mode == 1 ? 190 : 280);
                 float s = hasFocus ? 1.11f : 1.0f;
                 v.animate().scaleX(s).scaleY(s).translationZ(hasFocus ? dp(14) : 0f)
-                        .setDuration(175).setInterpolator(new DecelerateInterpolator()).start();
+                        .setDuration(dur).setInterpolator(new DecelerateInterpolator()).start();
             }
         });
         card.setOnClickListener(new View.OnClickListener() {
