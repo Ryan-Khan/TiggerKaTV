@@ -2,9 +2,13 @@ package com.ryan.tiggerkatv;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -14,6 +18,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.wifi.ScanResult;
+import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -22,11 +28,15 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.StatFs;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
@@ -41,19 +51,22 @@ import java.net.NetworkInterface;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class SettingsActivity extends Activity {
 
     public static final String PREFS = "tigger_tv_prefs";
     public static final String KEY_THEME = "theme_index";
-    public static final String KEY_ANIM_MODE = "anim_mode";   // 0=SNAPPY, 1=SMOOTH, 2=CINEMA
-    public static final String KEY_BOOT_ON = "boot_splash";   // true/false
-    public static final String KEY_BLUR_ON = "scroll_blur";   // true/false
+    public static final String KEY_ANIM_MODE = "anim_mode";
+    public static final String KEY_BOOT_ON = "boot_splash";
+    public static final String KEY_BLUR_ON = "scroll_blur";
 
     private static class ThemeSpec {
         final String name, desc, blurred;
@@ -78,8 +91,8 @@ public class SettingsActivity extends Activity {
                 false, 0xFFDFDFDB, 0xECF5F5F2, 0xFFEAEAE6, 0xFF101012, 0xFF58585C, 0xFF101012, 0xFFF5F5F2),
     };
 
-    private static final String[] NAV_KEYS = new String[] { "APPEARANCE", "DISPLAY & FX", "NETWORK", "APPS", "SYSTEM", "POWER" };
-    private static final String[] NAV_TAGS = new String[] { "[CLR]", "[GFX]", "[NET]", "[APP]", "[SYS]", "[PWR]" };
+    private static final String[] NAV_KEYS = new String[] { "APPEARANCE", "DISPLAY & FX", "NETWORK", "BLUETOOTH", "APPS", "SYSTEM", "POWER" };
+    private static final String[] NAV_TAGS = new String[] { "[CLR]", "[GFX]", "[NET]", "[BT+]", "[APP]", "[SYS]", "[PWR]" };
     private static final String[] ANIM_LABELS = new String[] { "SNAPPY", "SMOOTH", "CINEMA" };
 
     private int themeIdx = 0;
@@ -90,13 +103,62 @@ public class SettingsActivity extends Activity {
     private LinearLayout sidebar, rightPanel;
     private final List<LinearLayout> navItems = new ArrayList<LinearLayout>();
     private Typeface monocraft, hindiFont;
-    private final Handler clockHandler = new Handler();
+    private final Handler handler = new Handler();
+
+    // In-app Wi-Fi state
+    private ScanResult selectedWifi = null;
+    private List<ScanResult> wifiResults = new ArrayList<ScanResult>();
+    private boolean wifiScanning = false;
+    private String wifiStatusMsg = "";
+    private boolean showPassword = false;
+
+    // In-app Bluetooth state
+    private final Map<String, BluetoothDevice> btDiscovered = new HashMap<String, BluetoothDevice>();
+    private boolean btScanning = false;
+    private String btStatusMsg = "";
+
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             if (clockView != null) {
                 clockView.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
             }
-            clockHandler.postDelayed(this, 15000);
+            handler.postDelayed(this, 15000);
+        }
+    };
+
+    private final BroadcastReceiver wifiReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (WifiManager.SCAN_RESULTS_AVAILABLE_ACTION.equals(intent.getAction())) {
+                wifiScanning = false;
+                loadWifiResults();
+                if (activeTab == 2 && selectedWifi == null) renderRightPane();
+            }
+        }
+    };
+
+    private final BroadcastReceiver btReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            String act = intent.getAction();
+            if (BluetoothDevice.ACTION_FOUND.equals(act)) {
+                BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (dev != null && dev.getAddress() != null) {
+                    btDiscovered.put(dev.getAddress(), dev);
+                    if (activeTab == 3) renderRightPane();
+                }
+            } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(act)) {
+                btScanning = false;
+                btStatusMsg = btDiscovered.isEmpty() ? "No new nearby devices found." : "Found " + btDiscovered.size() + " nearby device(s).";
+                if (activeTab == 3) renderRightPane();
+            } else if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(act)) {
+                BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (dev != null) {
+                    int bs = dev.getBondState();
+                    if (bs == BluetoothDevice.BOND_BONDED) btStatusMsg = "Paired with " + safeBtName(dev);
+                    else if (bs == BluetoothDevice.BOND_BONDING) btStatusMsg = "Pairing " + safeBtName(dev) + "...";
+                    else btStatusMsg = "Pairing canceled/failed for " + safeBtName(dev);
+                    if (activeTab == 3) renderRightPane();
+                }
+            }
         }
     };
 
@@ -127,13 +189,13 @@ public class SettingsActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(56), dp(36), dp(56), dp(36));
+        page.setPadding(dp(56), dp(34), dp(56), dp(34));
 
         // === TOP HEADER ===
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, dp(20));
+        header.setPadding(0, 0, 0, dp(18));
 
         backPill = new TextView(this);
         backPill.setText("← HOME");
@@ -145,7 +207,7 @@ public class SettingsActivity extends Activity {
         backPill.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 styleBackPill(hasFocus);
-                v.animate().scaleX(hasFocus ? 1.06f : 1f).scaleY(hasFocus ? 1.06f : 1f).setDuration(120).start();
+                v.animate().scaleX(hasFocus ? 1.06f : 1f).scaleY(hasFocus ? 1.06f : 1f).setDuration(110).start();
             }
         });
         backPill.setOnClickListener(new View.OnClickListener() {
@@ -161,12 +223,12 @@ public class SettingsActivity extends Activity {
         titleView = new TextView(this);
         titleView.setText("CONTROL CENTER");
         titleView.setTypeface(monocraft, Typeface.BOLD);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         titleView.setLetterSpacing(0.08f);
         titleCol.addView(titleView);
 
         subView = new TextView(this);
-        subView.setText("TIGGER का टीवी • v3.0");
+        subView.setText("TIGGER का टीवी • v3.1");
         subView.setTypeface(hindiFont, Typeface.BOLD);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleCol.addView(subView);
@@ -186,7 +248,7 @@ public class SettingsActivity extends Activity {
 
         sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setPadding(dp(12), dp(14), dp(12), dp(14));
+        sidebar.setPadding(dp(12), dp(12), dp(12), dp(12));
         sidebar.setClipChildren(false);
         sidebar.setClipToPadding(false);
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(dp(224), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -198,40 +260,43 @@ public class SettingsActivity extends Activity {
             final LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(12), dp(11), dp(12), dp(11));
+            item.setPadding(dp(12), dp(10), dp(12), dp(10));
             item.setFocusable(true);
             item.setClickable(true);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            ilp.setMargins(0, 0, 0, dp(6));
+            ilp.setMargins(0, 0, 0, dp(5));
             item.setLayoutParams(ilp);
 
             TextView tag = new TextView(this);
             tag.setText(NAV_TAGS[i]);
             tag.setTypeface(monocraft, Typeface.BOLD);
-            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             tag.setPadding(0, 0, dp(10), 0);
             item.addView(tag);
 
             TextView lbl = new TextView(this);
             lbl.setText(NAV_KEYS[i]);
             lbl.setTypeface(monocraft, Typeface.BOLD);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             item.addView(lbl);
 
             item.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override public void onFocusChange(View v, boolean hasFocus) {
                     if (hasFocus && activeTab != idx) {
                         activeTab = idx;
+                        selectedWifi = null;
+                        wifiStatusMsg = "";
                         renderRightPane();
                     }
                     refreshNavStyles();
-                    v.animate().scaleX(hasFocus ? 1.03f : 1f).scaleY(hasFocus ? 1.03f : 1f).setDuration(110).start();
+                    v.animate().scaleX(hasFocus ? 1.03f : 1f).scaleY(hasFocus ? 1.03f : 1f).setDuration(105).start();
                 }
             });
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     activeTab = idx;
+                    selectedWifi = null;
                     renderRightPane();
                     refreshNavStyles();
                 }
@@ -246,7 +311,7 @@ public class SettingsActivity extends Activity {
         rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rightPanel = new LinearLayout(this);
         rightPanel.setOrientation(LinearLayout.VERTICAL);
-        rightPanel.setPadding(dp(26), dp(22), dp(26), dp(32));
+        rightPanel.setPadding(dp(24), dp(20), dp(24), dp(34));
         rightPanel.setClipChildren(false);
         rightPanel.setClipToPadding(false);
         rightScroll.addView(rightPanel);
@@ -258,13 +323,25 @@ public class SettingsActivity extends Activity {
         root.addView(page);
         setContentView(root);
 
+        try {
+            registerReceiver(wifiReceiver, new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION));
+        } catch (Exception ignored) {}
+        try {
+            IntentFilter bf = new IntentFilter();
+            bf.addAction(BluetoothDevice.ACTION_FOUND);
+            bf.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+            bf.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+            registerReceiver(btReceiver, bf);
+        } catch (Exception ignored) {}
+
+        loadWifiResults();
         applyTheme();
         int startTab = getIntent() != null ? getIntent().getIntExtra("open_tab", 0) : 0;
         if (startTab < 0 || startTab >= navItems.size()) startTab = 0;
         activeTab = startTab;
         renderRightPane();
         refreshNavStyles();
-        clockHandler.post(clockTick);
+        handler.post(clockTick);
         if (!navItems.isEmpty()) navItems.get(activeTab).requestFocus();
     }
 
@@ -274,13 +351,25 @@ public class SettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        clockHandler.removeCallbacks(clockTick);
+        handler.removeCallbacks(clockTick);
+        try { unregisterReceiver(wifiReceiver); } catch (Exception ignored) {}
+        try { unregisterReceiver(btReceiver); } catch (Exception ignored) {}
+        try {
+            BluetoothAdapter ba = BluetoothAdapter.getDefaultAdapter();
+            if (ba != null && ba.isDiscovering()) ba.cancelDiscovery();
+        } catch (Exception ignored) {}
         super.onDestroy();
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (activeTab == 2 && selectedWifi != null) {
+                selectedWifi = null;
+                wifiStatusMsg = "";
+                renderRightPane();
+                return true;
+            }
             finish();
             return true;
         }
@@ -367,7 +456,7 @@ public class SettingsActivity extends Activity {
         TextView h = new TextView(this);
         h.setText(title);
         h.setTypeface(monocraft, Typeface.BOLD);
-        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         h.setTextColor(t.ink);
         h.setLetterSpacing(0.08f);
         rightPanel.addView(h);
@@ -375,9 +464,9 @@ public class SettingsActivity extends Activity {
         TextView d = new TextView(this);
         d.setText(desc);
         d.setTypeface(monocraft, Typeface.NORMAL);
-        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
         d.setTextColor(t.muted);
-        d.setPadding(0, dp(3), 0, dp(16));
+        d.setPadding(0, dp(3), 0, dp(14));
         rightPanel.addView(d);
     }
 
@@ -387,8 +476,9 @@ public class SettingsActivity extends Activity {
             case 0: renderAppearance(); break;
             case 1: renderDisplayFx(); break;
             case 2: renderNetwork(); break;
-            case 3: renderApps(); break;
-            case 4: renderSystem(); break;
+            case 3: renderBluetooth(); break;
+            case 4: renderApps(); break;
+            case 5: renderSystem(); break;
             default: renderPower(); break;
         }
     }
@@ -413,8 +503,8 @@ public class SettingsActivity extends Activity {
             card.setFocusable(true);
             card.setClickable(true);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = dp(266);
-            lp.height = dp(110);
+            lp.width = dp(268);
+            lp.height = dp(108);
             lp.setMargins(dp(6), dp(6), dp(6), dp(6));
             card.setLayoutParams(lp);
 
@@ -492,7 +582,7 @@ public class SettingsActivity extends Activity {
         card.setBackground(bg);
     }
 
-    // === TAB 1: DISPLAY & FX (in-app live launcher controls!) ===
+    // === TAB 1: DISPLAY & FX ===
     private void renderDisplayFx() {
         addPaneHeading("DISPLAY & MOTION", "Tune launcher animations, scroll blur & boot screen live");
 
@@ -520,55 +610,327 @@ public class SettingsActivity extends Activity {
             }
         });
 
-        addActionRow("[4K]", "HDMI / 4K / AUDIO OUTPUT", "Open hardware display & sound controls", new Runnable() {
+        addActionRow("[4K]", "HDMI / 4K / AUDIO OUTPUT", "Hardware display & sound settings", new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.display_sounds.DisplayAndSoundsActivity", Settings.ACTION_DISPLAY_SETTINGS);
             }
         });
-        addActionRow("[BT+]", "BLUETOOTH & REMOTES", "Pair controllers, remotes & speakers", new Runnable() {
-            @Override public void run() {
-                openFireSetting("com.amazon.tv.settings.v2.tv.controllers_bluetooth_devices.ControllersAndBluetoothActivity", Settings.ACTION_BLUETOOTH_SETTINGS);
-            }
-        });
     }
 
-    // === TAB 2: NETWORK (live Wi-Fi readout!) ===
-    private void renderNetwork() {
-        addPaneHeading("NETWORK", "Live Wi-Fi link & IP telemetry");
-        String ssid = "Not connected";
-        String speed = "—";
-        String sigBar = "░░░░░░░░░░";
-        String status = "OFFLINE";
+    // === TAB 2: IN-APP WI-FI MANAGER (zero popups!) ===
+    private WifiManager wifi() {
+        return (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+    }
+
+    private void loadWifiResults() {
         try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm != null && wm.isWifiEnabled()) {
-                WifiInfo wi = wm.getConnectionInfo();
-                if (wi != null && wi.getNetworkId() != -1) {
-                    status = "CONNECTED";
-                    ssid = wi.getSSID().replace("\"", "");
-                    speed = wi.getLinkSpeed() + " Mbps";
-                    int level = WifiManager.calculateSignalLevel(wi.getRssi(), 10);
-                    StringBuilder sb = new StringBuilder();
-                    for (int i = 0; i < 10; i++) sb.append(i <= level ? "█" : "░");
-                    sigBar = sb.toString() + " (" + wi.getRssi() + " dBm)";
+            WifiManager wm = wifi();
+            if (wm == null) return;
+            List<ScanResult> raw = wm.getScanResults();
+            Map<String, ScanResult> best = new HashMap<String, ScanResult>();
+            for (ScanResult sr : raw) {
+                if (sr.SSID == null || sr.SSID.trim().isEmpty()) continue;
+                ScanResult prev = best.get(sr.SSID);
+                if (prev == null || sr.level > prev.level) best.put(sr.SSID, sr);
+            }
+            wifiResults = new ArrayList<ScanResult>(best.values());
+            Collections.sort(wifiResults, new Comparator<ScanResult>() {
+                @Override public int compare(ScanResult a, ScanResult b) {
+                    return Integer.compare(b.level, a.level);
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private boolean isSecured(ScanResult sr) {
+        String c = sr.capabilities == null ? "" : sr.capabilities.toUpperCase(Locale.US);
+        return c.contains("WPA") || c.contains("WEP") || c.contains("EAP") || c.contains("PSK");
+    }
+
+    private String signalBar(int rssi) {
+        int lvl = WifiManager.calculateSignalLevel(rssi, 8);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 8; i++) sb.append(i <= lvl ? "█" : "░");
+        return sb.toString();
+    }
+
+    private void renderNetwork() {
+        final WifiManager wm = wifi();
+        boolean enabled = wm != null && wm.isWifiEnabled();
+
+        if (selectedWifi != null) {
+            renderWifiConnectPanel(selectedWifi);
+            return;
+        }
+
+        addPaneHeading("WI-FI NETWORKS", "Scan & connect with password right inside TIGGER का टीवी");
+
+        if (!wifiStatusMsg.isEmpty()) {
+            addInfoRow("STATUS MSG", wifiStatusMsg);
+        }
+
+        WifiInfo wi = (wm != null && enabled) ? wm.getConnectionInfo() : null;
+        String connSsid = (wi != null && wi.getNetworkId() != -1) ? wi.getSSID().replace("\"", "") : "";
+        if (!connSsid.isEmpty()) {
+            addInfoRow("CONNECTED", connSsid + "  •  " + wi.getLinkSpeed() + " Mbps  •  " + getIpAddress());
+        }
+
+        final boolean curOn = enabled;
+        addToggleRow("[PWR]", "WI-FI RADIO", "Turn wireless adapter on or off", curOn ? "ON" : "OFF", new Runnable() {
+            @Override public void run() {
+                if (wm != null) {
+                    wm.setWifiEnabled(!curOn);
+                    wifiStatusMsg = !curOn ? "Enabling Wi-Fi..." : "Wi-Fi turned off.";
+                    renderRightPane();
+                    handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (activeTab == 2) { loadWifiResults(); renderRightPane(); }
+                        }
+                    }, 1800);
                 }
             }
-        } catch (Exception ignored) {}
+        });
 
-        addInfoRow("STATUS", status);
-        addInfoRow("NETWORK (SSID)", ssid);
-        addInfoRow("SIGNAL", sigBar);
-        addInfoRow("LINK SPEED", speed);
-        addInfoRow("IP ADDRESS", getIpAddress());
-
-        addActionRow("[NET]", "SWITCH WI-FI NETWORK", "Open Fire TV wireless picker", new Runnable() {
+        addToggleRow("[SCN]", "SCAN NEARBY NETWORKS", "Refresh available access points", wifiScanning ? "SCANNING" : "SCAN", new Runnable() {
             @Override public void run() {
-                openFireSetting("com.amazon.tv.settings.v2.tv.network.NetworkActivity", Settings.ACTION_WIFI_SETTINGS);
+                if (wm != null && wm.isWifiEnabled()) {
+                    wifiScanning = true;
+                    wifiStatusMsg = "Scanning nearby Wi-Fi...";
+                    wm.startScan();
+                    renderRightPane();
+                } else {
+                    wifiStatusMsg = "Turn Wi-Fi ON first to scan.";
+                    renderRightPane();
+                }
             }
         });
+
+        if (wifiResults.isEmpty()) {
+            addInfoRow("NETWORKS", wifiScanning ? "Scanning..." : "No scan results yet — tap SCAN above.");
+        } else {
+            for (final ScanResult sr : wifiResults) {
+                boolean active = sr.SSID.equals(connSsid);
+                String sec = isSecured(sr) ? "LOCKED" : "OPEN";
+                String tag = active ? "[●]" : (isSecured(sr) ? "[🔒]" : "[ ]");
+                String badge = signalBar(sr.level);
+                addToggleRow(tag, sr.SSID, sec + " • " + sr.level + " dBm" + (active ? " • ACTIVE" : ""), badge, new Runnable() {
+                    @Override public void run() {
+                        selectedWifi = sr;
+                        showPassword = false;
+                        wifiStatusMsg = "";
+                        renderRightPane();
+                    }
+                });
+            }
+        }
     }
 
-    // === TAB 3: APPS (in-app launcher list — zero popup!) ===
+    private void renderWifiConnectPanel(final ScanResult sr) {
+        final ThemeSpec t = THEMES[themeIdx];
+        final boolean secured = isSecured(sr);
+        addPaneHeading("CONNECT: " + sr.SSID,
+                (secured ? "WPA/WPA2 secured" : "Open network") + " • " + signalBar(sr.level) + " (" + sr.level + " dBm)");
+
+        if (!wifiStatusMsg.isEmpty()) {
+            addInfoRow("STATUS", wifiStatusMsg);
+        }
+
+        final EditText passInput = new EditText(this);
+        if (secured) {
+            TextView lbl = new TextView(this);
+            lbl.setText("WI-FI PASSWORD");
+            lbl.setTypeface(monocraft, Typeface.BOLD);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            lbl.setTextColor(t.accent);
+            lbl.setPadding(0, dp(4), 0, dp(6));
+            rightPanel.addView(lbl);
+
+            passInput.setHint("Enter password with remote...");
+            passInput.setHintTextColor(t.muted);
+            passInput.setTextColor(t.ink);
+            passInput.setTypeface(monocraft, Typeface.NORMAL);
+            passInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            passInput.setSingleLine(true);
+            passInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            passInput.setInputType(InputType.TYPE_CLASS_TEXT |
+                    (showPassword ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            passInput.setPadding(dp(16), dp(12), dp(16), dp(12));
+            GradientDrawable inBg = new GradientDrawable();
+            inBg.setCornerRadius(dp(12));
+            inBg.setColor(t.cardBg);
+            inBg.setStroke(dp(2), t.accent);
+            passInput.setBackground(inBg);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ip.setMargins(0, 0, 0, dp(12));
+            rightPanel.addView(passInput, ip);
+
+            addToggleRow("[EYE]", "PASSWORD VISIBILITY", "Toggle showing typed characters", showPassword ? "SHOWN" : "HIDDEN", new Runnable() {
+                @Override public void run() {
+                    showPassword = !showPassword;
+                    passInput.setInputType(InputType.TYPE_CLASS_TEXT |
+                            (showPassword ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                    passInput.setSelection(passInput.getText().length());
+                    renderRightPane();
+                }
+            });
+        }
+
+        addToggleRow("[OK!]", "CONNECT TO NETWORK", "Save & join " + sr.SSID, "CONNECT ›", new Runnable() {
+            @Override public void run() {
+                String pwd = secured ? passInput.getText().toString() : "";
+                if (secured && pwd.length() < 8) {
+                    wifiStatusMsg = "Password must be at least 8 characters.";
+                    renderRightPane();
+                    return;
+                }
+                hideKeyboard(passInput);
+                connectToWifi(sr, pwd);
+            }
+        });
+
+        addActionRow("[←]", "BACK TO NETWORK LIST", "Return without changing Wi-Fi", new Runnable() {
+            @Override public void run() {
+                hideKeyboard(passInput);
+                selectedWifi = null;
+                wifiStatusMsg = "";
+                renderRightPane();
+            }
+        });
+
+        if (secured) passInput.requestFocus();
+    }
+
+    private void connectToWifi(final ScanResult sr, String password) {
+        WifiManager wm = wifi();
+        if (wm == null) {
+            wifiStatusMsg = "Wi-Fi service unavailable.";
+            renderRightPane();
+            return;
+        }
+        try {
+            WifiConfiguration cfg = new WifiConfiguration();
+            cfg.SSID = "\"" + sr.SSID + "\"";
+            if (isSecured(sr)) {
+                cfg.preSharedKey = "\"" + password + "\"";
+                cfg.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
+            } else {
+                cfg.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
+            }
+            int netId = wm.addNetwork(cfg);
+            if (netId == -1) {
+                wifiStatusMsg = "Could not add network configuration.";
+                renderRightPane();
+                return;
+            }
+            wm.disconnect();
+            wm.enableNetwork(netId, true);
+            wm.reconnect();
+            wm.saveConfiguration();
+            wifiStatusMsg = "Connecting to " + sr.SSID + "...";
+            renderRightPane();
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (activeTab == 2) {
+                        WifiInfo info = wifi().getConnectionInfo();
+                        String now = info != null ? info.getSSID().replace("\"", "") : "";
+                        if (sr.SSID.equals(now)) {
+                            wifiStatusMsg = "Connected to " + sr.SSID + "!";
+                            selectedWifi = null;
+                        } else {
+                            wifiStatusMsg = "Still connecting (or wrong password).";
+                        }
+                        renderRightPane();
+                    }
+                }
+            }, 3200);
+        } catch (Exception e) {
+            wifiStatusMsg = "Error: " + e.getMessage();
+            renderRightPane();
+        }
+    }
+
+    private void hideKeyboard(View v) {
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+        } catch (Exception ignored) {}
+    }
+
+    // === TAB 3: IN-APP BLUETOOTH MANAGER (zero popups!) ===
+    private String safeBtName(BluetoothDevice d) {
+        String n = d.getName();
+        return (n == null || n.trim().isEmpty()) ? d.getAddress() : n;
+    }
+
+    private void renderBluetooth() {
+        final BluetoothAdapter ba = BluetoothAdapter.getDefaultAdapter();
+        addPaneHeading("BLUETOOTH", "Toggle radio, view paired remotes/speakers & scan nearby");
+
+        if (ba == null) {
+            addInfoRow("HARDWARE", "Bluetooth adapter unavailable.");
+            return;
+        }
+        final boolean enabled = ba.isEnabled();
+        if (!btStatusMsg.isEmpty()) addInfoRow("STATUS MSG", btStatusMsg);
+
+        addToggleRow("[PWR]", "BLUETOOTH RADIO", "Enable or disable wireless pairing", enabled ? "ON" : "OFF", new Runnable() {
+            @Override public void run() {
+                if (enabled) ba.disable(); else ba.enable();
+                btStatusMsg = enabled ? "Turning Bluetooth OFF..." : "Turning Bluetooth ON...";
+                renderRightPane();
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() { if (activeTab == 3) renderRightPane(); }
+                }, 1800);
+            }
+        });
+
+        addToggleRow("[SCN]", "SCAN NEARBY DEVICES", "Search for discoverable accessories", btScanning ? "SCANNING" : "SCAN", new Runnable() {
+            @Override public void run() {
+                if (!ba.isEnabled()) {
+                    btStatusMsg = "Turn Bluetooth ON first to scan.";
+                    renderRightPane();
+                    return;
+                }
+                btDiscovered.clear();
+                if (ba.isDiscovering()) ba.cancelDiscovery();
+                btScanning = ba.startDiscovery();
+                btStatusMsg = btScanning ? "Scanning for nearby Bluetooth devices..." : "Could not start discovery.";
+                renderRightPane();
+            }
+        });
+
+        if (enabled) {
+            Set<BluetoothDevice> bonded = ba.getBondedDevices();
+            if (bonded != null && !bonded.isEmpty()) {
+                for (BluetoothDevice dev : bonded) {
+                    addInfoRow("PAIRED", safeBtName(dev) + "  •  " + dev.getAddress());
+                }
+            } else {
+                addInfoRow("PAIRED", "No paired devices found.");
+            }
+
+            if (!btDiscovered.isEmpty()) {
+                for (final BluetoothDevice dev : btDiscovered.values()) {
+                    if (dev.getBondState() == BluetoothDevice.BOND_BONDED) continue;
+                    addToggleRow("[NEW]", safeBtName(dev), dev.getAddress() + " • Tap to pair", "PAIR ›", new Runnable() {
+                        @Override public void run() {
+                            try {
+                                btStatusMsg = "Pairing with " + safeBtName(dev) + "...";
+                                dev.createBond();
+                                renderRightPane();
+                            } catch (Exception e) {
+                                btStatusMsg = "Pairing error: " + e.getMessage();
+                                renderRightPane();
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    // === TAB 4: APPS ===
     private void renderApps() {
         addPaneHeading("INSTALLED APPS", "Launch any installed TV app directly from Control Center");
         PackageManager pm = getPackageManager();
@@ -588,7 +950,6 @@ public class SettingsActivity extends Activity {
                 list.add(ri);
             }
         }
-
         for (final ResolveInfo ri : list) {
             final String pkg = ri.activityInfo.packageName;
             String label = ri.loadLabel(pm).toString().toUpperCase(Locale.US);
@@ -604,14 +965,9 @@ public class SettingsActivity extends Activity {
                 }
             });
         }
-        addActionRow("[MGR]", "MANAGE STORAGE & CACHE", "Open Fire TV app manager", new Runnable() {
-            @Override public void run() {
-                openFireSetting("com.amazon.tv.settings.v2.tv.applications.ApplicationsActivity", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS);
-            }
-        });
     }
 
-    // === TAB 4: SYSTEM ===
+    // === TAB 5: SYSTEM ===
     private void renderSystem() {
         addPaneHeading("SYSTEM INFO", "Live hardware telemetry from this Fire TV Stick 4K");
         addInfoRow("MODEL", Build.MODEL + " (" + Build.DEVICE + ")");
@@ -619,7 +975,7 @@ public class SettingsActivity extends Activity {
         addInfoRow("RAM AVAILABLE", getRamSummary());
         addInfoRow("STORAGE (/DATA)", getStorageSummary());
         addInfoRow("WI-FI IP ADDRESS", getIpAddress());
-        addInfoRow("LAUNCHER BUILD", "TIGGER का टीवी • v3.0");
+        addInfoRow("LAUNCHER BUILD", "TIGGER का टीवी • v3.1");
         addActionRow("[DEV]", "MY FIRE TV / ADB", "Developer options & device info", new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.device.DeviceActivity", Settings.ACTION_DEVICE_INFO_SETTINGS);
@@ -627,7 +983,7 @@ public class SettingsActivity extends Activity {
         });
     }
 
-    // === TAB 5: POWER ===
+    // === TAB 6: POWER ===
     private void renderPower() {
         addPaneHeading("POWER & STANDBY", "Safe controls styled for your active theme");
         addActionRow("[ZZZ]", "SLEEP SCREEN (OLED BLACK)", "Instant black standby — any key wakes", new Runnable() {
@@ -647,7 +1003,7 @@ public class SettingsActivity extends Activity {
                 finish();
             }
         });
-        addActionRow("[RST]", "DEVICE RESTART MENU", "Open Fire TV native restart screen", new Runnable() {
+        addActionRow("[RST]", "DEVICE RESTART MENU", "Fire TV hardware restart", new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.device.DeviceActivity", Settings.ACTION_DEVICE_INFO_SETTINGS);
             }
@@ -659,7 +1015,7 @@ public class SettingsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(11), dp(16), dp(11));
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
         bg.setColor(t.cardBg);
@@ -673,14 +1029,14 @@ public class SettingsActivity extends Activity {
         TextView k = new TextView(this);
         k.setText(key);
         k.setTypeface(monocraft, Typeface.BOLD);
-        k.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        k.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         k.setTextColor(t.accent);
-        row.addView(k, new LinearLayout.LayoutParams(dp(186), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(k, new LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView v = new TextView(this);
         v.setText(value);
         v.setTypeface(monocraft, Typeface.NORMAL);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         v.setTextColor(t.ink);
         row.addView(v);
         rightPanel.addView(row);
@@ -691,19 +1047,19 @@ public class SettingsActivity extends Activity {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setPadding(dp(14), dp(11), dp(14), dp(11));
         row.setFocusable(true);
         row.setClickable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(8));
+        lp.setMargins(0, 0, 0, dp(7));
         row.setLayoutParams(lp);
 
         final TextView tvTag = new TextView(this);
         tvTag.setText(tag);
         tvTag.setTypeface(monocraft, Typeface.BOLD);
-        tvTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        tvTag.setPadding(0, 0, dp(14), 0);
+        tvTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvTag.setPadding(0, 0, dp(12), 0);
         row.addView(tvTag);
 
         LinearLayout col = new LinearLayout(this);
@@ -711,7 +1067,7 @@ public class SettingsActivity extends Activity {
         final TextView tvTitle = new TextView(this);
         tvTitle.setText(title);
         tvTitle.setTypeface(monocraft, Typeface.BOLD);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         col.addView(tvTitle);
         final TextView tvSub = new TextView(this);
         tvSub.setText(sub);
@@ -723,15 +1079,15 @@ public class SettingsActivity extends Activity {
         final TextView badge = new TextView(this);
         badge.setText(stateText);
         badge.setTypeface(monocraft, Typeface.BOLD);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        badge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
         row.addView(badge);
 
         styleActionRow(row, tvTag, tvTitle, tvSub, badge, t, false);
         row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 styleActionRow(row, tvTag, tvTitle, tvSub, badge, THEMES[themeIdx], hasFocus);
-                v.animate().scaleX(hasFocus ? 1.02f : 1f).scaleY(hasFocus ? 1.02f : 1f).setDuration(110).start();
+                v.animate().scaleX(hasFocus ? 1.02f : 1f).scaleY(hasFocus ? 1.02f : 1f).setDuration(105).start();
             }
         });
         row.setOnClickListener(new View.OnClickListener() {

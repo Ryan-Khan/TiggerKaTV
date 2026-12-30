@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
         powerBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Intent i = new Intent(MainActivity.this, SettingsActivity.class);
-                i.putExtra("open_tab", 5);
+                i.putExtra("open_tab", 6);
                 startActivity(i);
             }
         });
