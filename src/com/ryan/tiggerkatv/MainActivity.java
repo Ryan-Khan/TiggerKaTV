@@ -10,6 +10,9 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -73,14 +76,15 @@ public class MainActivity extends Activity {
     }
 
     private static final ThemeSpec[] THEMES = new ThemeSpec[] {
+        // Gentle translucent blur veil (NO heavy solid overlay!)
         new ThemeSpec("CREAM",    "archival_tv_color_cream.png", "archival_tv_color_cream_blur.png",
-                false, 0xFFE2D8C6, 0xFF1A1E1D, 0xFFC25826, 0xEEFFFDF8, 0xFFFFFDF8, 0x68DFD4C0, 0xFFC25826),
+                false, 0xFFE2D8C6, 0xFF1A1E1D, 0xFFC25826, 0xEEFFFDF8, 0xFFFFFDF8, 0x18E2D8C6, 0xFFC25826),
         new ThemeSpec("DARK",     "archival_tv_color_dark.png",  "archival_tv_color_dark_blur.png",
-                true,  0xFF0C100F, 0xFFF1EADA, 0xFFD97742, 0xCC1E2523, 0xFF28302E, 0x80090C0B, 0xFFD97742),
+                true,  0xFF0C100F, 0xFFF1EADA, 0xFFD97742, 0xCC1E2523, 0xFF232B28, 0x220C100F, 0xFFD97742),
         new ThemeSpec("MONO BLK", "archival_tv_dark.png",        "archival_tv_dark_blur.png",
-                true,  0xFF09090B, 0xFFEEEEF0, 0xFFEEEEEE, 0xCC1D1D21, 0xFF27272B, 0x8008080A, 0xFFEEEEEE),
+                true,  0xFF09090B, 0xFFEEEEF0, 0xFFEEEEEE, 0xCC1D1D21, 0xFF222226, 0x2009090B, 0xFFEEEEEE),
         new ThemeSpec("MONO WHT", "archival_tv_light.png",       "archival_tv_light_blur.png",
-                false, 0xFFDFDFDB, 0xFF101012, 0xFF101012, 0xEEFFFFFF, 0xFFFFFFFF, 0x68D8D8D2, 0xFF101012),
+                false, 0xFFDFDFDB, 0xFF101012, 0xFF101012, 0xEEFFFFFF, 0xFFFFFFFF, 0x18DFDFDB, 0xFF101012),
     };
 
     private static class AppEntry {
@@ -129,6 +133,8 @@ public class MainActivity extends Activity {
     private TextView appsHeaderView;
     private TextView moreHeaderView;
     private final List<FrameLayout> cardFrames = new ArrayList<FrameLayout>();
+    private final List<ImageView> assetIconViews = new ArrayList<ImageView>();
+    private final List<ImageView> fallbackIconViews = new ArrayList<ImageView>();
     private final List<LinearLayout> fallbackInners = new ArrayList<LinearLayout>();
     private final List<TextView> fallbackLabels = new ArrayList<TextView>();
     private Typeface monocraft;
@@ -195,7 +201,8 @@ public class MainActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(44), dp(24), dp(44), dp(48));
+        // Generous TV overscan safe-zone padding so top bar & edges never clip!
+        content.setPadding(dp(56), dp(42), dp(56), dp(52));
         content.setClipChildren(false);
         content.setClipToPadding(false);
 
@@ -240,7 +247,7 @@ public class MainActivity extends Activity {
         heroBrandWrap = new LinearLayout(this);
         heroBrandWrap.setOrientation(LinearLayout.VERTICAL);
         heroBrandWrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        heroBrandWrap.setPadding(0, dp(68), 0, dp(72));
+        heroBrandWrap.setPadding(0, dp(48), 0, dp(64));
 
         LinearLayout heroTitleRow = new LinearLayout(this);
         heroTitleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -451,6 +458,14 @@ public class MainActivity extends Activity {
         for (FrameLayout card : cardFrames) {
             styleCardBorder(card, t, card.hasFocus());
         }
+        // Apply per-theme icon color tint / filter so EVERY theme feels bespoke!
+        ColorMatrixColorFilter iconFilter = buildIconFilter(t);
+        for (ImageView iv : assetIconViews) {
+            iv.setColorFilter(iconFilter);
+        }
+        for (ImageView iv : fallbackIconViews) {
+            iv.setColorFilter(iconFilter);
+        }
         for (LinearLayout inner : fallbackInners) {
             GradientDrawable ibg = new GradientDrawable();
             ibg.setCornerRadius(dp(11));
@@ -461,6 +476,44 @@ public class MainActivity extends Activity {
         for (TextView lbl : fallbackLabels) {
             lbl.setTextColor(t.ink);
         }
+    }
+
+    private ColorMatrixColorFilter buildIconFilter(ThemeSpec t) {
+        ColorMatrix cm = new ColorMatrix();
+        if (t.name.equals("MONO BLK")) {
+            // Crisp inverted-friendly B&W with subtle brightness trim
+            cm.setSaturation(0f);
+            float[] scale = new float[] {
+                -0.88f, 0, 0, 0, 232,
+                0, -0.88f, 0, 0, 232,
+                0, 0, -0.88f, 0, 234,
+                0, 0, 0, 1f, 0
+            };
+            cm.postConcat(new ColorMatrix(scale));
+        } else if (t.name.equals("MONO WHT")) {
+            // Crisp high-contrast archival B&W
+            cm.setSaturation(0f);
+            float[] contrast = new float[] {
+                1.12f, 0, 0, 0, -14,
+                0, 1.12f, 0, 0, -14,
+                0, 0, 1.12f, 0, -14,
+                0, 0, 0, 1f, 0
+            };
+            cm.postConcat(new ColorMatrix(contrast));
+        } else if (t.name.equals("DARK")) {
+            // Cozy inverted dark-slate card tint with preserved vibrant logo hues!
+            float[] warmDark = new float[] {
+                0.86f, 0, 0, 0, -18,
+                0, 0.88f, 0, 0, -14,
+                0, 0, 0.85f, 0, -16,
+                0, 0, 0, 1f, 0
+            };
+            cm.set(warmDark);
+        } else {
+            // CREAM: crisp warm ivory pop
+            cm.setSaturation(1.06f);
+        }
+        return new ColorMatrixColorFilter(cm);
     }
 
     private TextView makePill(String text) {
@@ -516,6 +569,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         card.addView(iv, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        assetIconViews.add(iv);
 
         attachCardBehavior(card, launch);
         return card;
@@ -540,6 +594,7 @@ public class MainActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        fallbackIconViews.add(iv);
         inner.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         TextView tv = new TextView(this);

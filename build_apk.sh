@@ -24,7 +24,8 @@ javac -source 1.8 -target 1.8 -bootclasspath "$AJAR" \
   -classpath "$AJAR" \
   -d "$OUT/classes" \
   "$OUT/gen/com/ryan/tiggerkatv/R.java" \
-  "$PROJ/src/com/ryan/tiggerkatv/MainActivity.java"
+  "$PROJ/src/com/ryan/tiggerkatv/MainActivity.java" \
+  "$PROJ/src/com/ryan/tiggerkatv/BootReceiver.java"
 
 echo "3) Converting bytecode to DEX..."
 "$BT/dx" --dex --output="$OUT/classes.dex" "$OUT/classes"
