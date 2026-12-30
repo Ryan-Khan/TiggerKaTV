@@ -126,6 +126,8 @@ public class MainActivity extends Activity {
     private ImageView blurWallpaperView;
     private View frostTintView;
     private View sleepOverlay;
+    private View bootOverlay;
+    private boolean booting = false;
     private TextView sleepClockView;
     private LinearLayout heroBrandWrap;
     private TextView heroEnView;
@@ -233,7 +235,9 @@ public class MainActivity extends Activity {
 
         settingsBtn = makePill("SETTINGS");
         settingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showSettingsDialog(); }
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
         });
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -242,7 +246,11 @@ public class MainActivity extends Activity {
 
         powerBtn = makePill("POWER");
         powerBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPowerDialog(); }
+            @Override public void onClick(View v) {
+                Intent i = new Intent(MainActivity.this, SettingsActivity.class);
+                i.putExtra("open_tab", 3);
+                startActivity(i);
+            }
         });
         LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -415,6 +423,14 @@ public class MainActivity extends Activity {
         root.addView(sleepOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // === R36S / NOKIA-INSPIRED ARCHIVAL BOOT SPLASH (theme-matched, 1.5s, skippable) ===
+        boolean skipBoot = getIntent() != null && getIntent().getBooleanExtra("enter_sleep", false);
+        if (!skipBoot) {
+            bootOverlay = buildBootSplash();
+            root.addView(bootOverlay, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
         setContentView(root);
 
         scroll.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
@@ -433,6 +449,142 @@ public class MainActivity extends Activity {
         applyTheme();
         clockHandler.post(clockTick);
         if (firstFocusable != null) firstFocusable.requestFocus();
+        if (bootOverlay != null) startBootAnimation();
+    }
+
+    private View buildBootSplash() {
+        ThemeSpec t = THEMES[themeIdx];
+        FrameLayout splash = new FrameLayout(this);
+        splash.setClickable(true);
+        splash.setFocusable(true);
+        splash.setBackgroundColor(t.bgFallback);
+
+        // Subtle crisp wallpaper underneath
+        ImageView bg = new ImageView(this);
+        bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bg.setAlpha(0.55f);
+        try {
+            Bitmap bm = BitmapFactory.decodeStream(getAssets().open("wallpapers/" + t.blurred));
+            bg.setImageBitmap(bm);
+        } catch (Exception ignored) {}
+        splash.addView(bg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER);
+        center.setTag("boot_center");
+
+        // Brand emblem row: TIGGER का टीवी
+        LinearLayout brandRow = new LinearLayout(this);
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView en = new TextView(this);
+        en.setText("TIGGER ");
+        en.setTypeface(monocraft, Typeface.BOLD);
+        en.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
+        en.setLetterSpacing(0.06f);
+        en.setTextColor(t.ink);
+        brandRow.addView(en, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView hi = new TextView(this);
+        hi.setText("का टीवी");
+        hi.setTypeface(hindiFont, Typeface.BOLD);
+        hi.setTextSize(TypedValue.COMPLEX_UNIT_SP, 46);
+        hi.setTextColor(t.accent);
+        brandRow.addView(hi, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        center.addView(brandRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView sub = new TextView(this);
+        sub.setText("ARCHIVAL TV OS • v2.6");
+        sub.setTypeface(monocraft, Typeface.BOLD);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setLetterSpacing(0.22f);
+        sub.setTextColor(t.ink);
+        sub.setAlpha(0.65f);
+        sub.setPadding(0, dp(10), 0, dp(28));
+        center.addView(sub);
+
+        // Chunky pixel-style loading track + animated fill bar
+        FrameLayout track = new FrameLayout(this);
+        GradientDrawable trBg = new GradientDrawable();
+        trBg.setCornerRadius(dp(6));
+        trBg.setColor(t.dark ? 0x33FFFFFF : 0x22000000);
+        trBg.setStroke(dp(2), t.dark ? 0x55FFFFFF : 0x44000000);
+        track.setBackground(trBg);
+        track.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        View bar = new View(this);
+        bar.setTag("boot_bar");
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setCornerRadius(dp(4));
+        barBg.setColor(t.accent);
+        bar.setBackground(barBg);
+        bar.setPivotX(0f);
+        bar.setScaleX(0.05f);
+        track.addView(bar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        center.addView(track, new LinearLayout.LayoutParams(dp(260), dp(14)));
+
+        splash.addView(center, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        return splash;
+    }
+
+    private void startBootAnimation() {
+        booting = true;
+        final View center = bootOverlay.findViewWithTag("boot_center");
+        final View bar = bootOverlay.findViewWithTag("boot_bar");
+        if (center != null) {
+            center.setAlpha(0f);
+            center.setScaleX(0.92f);
+            center.setScaleY(0.92f);
+            center.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(420).setInterpolator(new DecelerateInterpolator()).start();
+        }
+        if (bar != null) {
+            bar.animate().scaleX(1f).setDuration(1100)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        clockHandler.postDelayed(new Runnable() {
+            @Override public void run() { finishBootSplash(); }
+        }, 1450);
+    }
+
+    private void finishBootSplash() {
+        if (!booting || bootOverlay == null) return;
+        booting = false;
+        bootOverlay.animate().alpha(0f).setDuration(320)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        bootOverlay.setVisibility(View.GONE);
+                    }
+                }).start();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        int saved = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_THEME, 0) % THEMES.length;
+        if (saved != themeIdx) {
+            themeIdx = saved;
+            applyTheme();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && intent.getBooleanExtra("enter_sleep", false)) {
+            enterSleep();
+        }
     }
 
     @Override
@@ -443,6 +595,10 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (booting) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) finishBootSplash();
+            return true;
+        }
         if (sleeping) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 exitSleep();
