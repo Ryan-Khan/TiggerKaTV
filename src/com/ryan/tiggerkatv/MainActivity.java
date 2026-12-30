@@ -74,13 +74,13 @@ public class MainActivity extends Activity {
 
     private static final ThemeSpec[] THEMES = new ThemeSpec[] {
         new ThemeSpec("CREAM",    "archival_tv_color_cream.png", "archival_tv_color_cream_blur.png",
-                false, 0xFFF4EFE4, 0xFF1A1E1D, 0xFFC25826, 0xD8FFFFFF, 0xFFF5EFE4, 0x70F4EFE4, 0xFFC25826),
+                false, 0xFFE2D8C6, 0xFF1A1E1D, 0xFFC25826, 0xEEFFFDF8, 0xFFFFFDF8, 0x68DFD4C0, 0xFFC25826),
         new ThemeSpec("DARK",     "archival_tv_color_dark.png",  "archival_tv_color_dark_blur.png",
-                true,  0xFF121615, 0xFFF1EADA, 0xFFD97742, 0x991A1F1E, 0xFF222826, 0x80101413, 0xFFD97742),
+                true,  0xFF0C100F, 0xFFF1EADA, 0xFFD97742, 0xCC1E2523, 0xFF28302E, 0x80090C0B, 0xFFD97742),
         new ThemeSpec("MONO BLK", "archival_tv_dark.png",        "archival_tv_dark_blur.png",
-                true,  0xFF0D0D0F, 0xFFEEEEF0, 0xFFEEEEEE, 0x9918181B, 0xFF1D1D20, 0x800D0D0F, 0xFFEEEEEE),
+                true,  0xFF09090B, 0xFFEEEEF0, 0xFFEEEEEE, 0xCC1D1D21, 0xFF27272B, 0x8008080A, 0xFFEEEEEE),
         new ThemeSpec("MONO WHT", "archival_tv_light.png",       "archival_tv_light_blur.png",
-                false, 0xFFF5F5F2, 0xFF101012, 0xFF101012, 0xD8FFFFFF, 0xFFF6F6F3, 0x70F5F5F2, 0xFF101012),
+                false, 0xFFDFDFDB, 0xFF101012, 0xFF101012, 0xEEFFFFFF, 0xFFFFFFFF, 0x68D8D8D2, 0xFF101012),
     };
 
     private static class AppEntry {
@@ -582,13 +582,14 @@ public class MainActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(13));
         if (focused) {
-            bg.setColor(0x00000000);
+            bg.setColor(t.cardBg);
             bg.setStroke(dp(3), t.focusRing);
         } else {
-            bg.setColor(0x00000000);
-            bg.setStroke(dp(1), t.dark ? 0x26FFFFFF : 0x22000000);
+            bg.setColor(t.cardBg);
+            bg.setStroke(dp(2), t.dark ? 0x38FFFFFF : 0x336B5E4E);
         }
         card.setBackground(bg);
+        card.setElevation(focused ? dp(10) : dp(3));
     }
 
     private Intent getLaunchIntent(PackageManager pm, String pkg) {
