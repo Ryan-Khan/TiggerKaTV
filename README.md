@@ -1,3 +1,19 @@
+<!-- rk-archival-hero -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/banner-light.svg" />
+    <img alt="TIGGER का टीवी — Fire TV Stick 4K Native Android TV Launcher" src="assets/readme/banner-light.svg" width="100%" />
+  </picture>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-v3.4-9b4b22.svg?style=flat-square" alt="v3.4" /> <img src="https://img.shields.io/badge/Platform-Fire%20OS%206%20(SDK%2025)-254032.svg?style=flat-square" alt="Android TV / Fire OS 6" /> <img src="https://img.shields.io/badge/Lang-Native%20Java-1b2d24.svg?style=flat-square" alt="Java" />
+</p>
+<p align="center">
+  <a href="https://ryan-khan.github.io/"><strong>Portfolio &amp; Live Trials</strong></a> &middot; <a href="https://github.com/Ryan-Khan"><strong>@Ryan-Khan</strong></a> &middot; <a href="https://ryan-khan.github.io/#tiggerkatv"><strong>Portfolio Showcase ↗</strong></a>
+</p>
+---
+
 # TIGGER का टीवी (`TiggerKaTV`)
 
 ![TIGGER का टीवी Home Screen](docs/home_cream.png)
