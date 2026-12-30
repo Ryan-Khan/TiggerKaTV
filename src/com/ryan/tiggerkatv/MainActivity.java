@@ -481,66 +481,166 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private Dialog createThemedDialog(String title, String subtitle) {
+    private Dialog createThemedDialog(String title, String subtitle, int widthDp) {
         ThemeSpec t = THEMES[themeIdx];
         final Dialog dlg = new Dialog(this);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(28), dp(24), dp(28), dp(24));
+        box.setPadding(dp(28), dp(22), dp(28), dp(22));
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        bg.setColor(t.dark ? 0xF2171B1A : 0xF7F5EFE4);
+        bg.setCornerRadius(dp(20));
+        bg.setColor(t.dark ? 0xF5151918 : 0xFAF4EEE2);
         bg.setStroke(dp(2), t.accent);
         box.setBackground(bg);
 
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(2), 0, dp(2), dp(14));
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView tvTitle = new TextView(this);
         tvTitle.setText(title);
         tvTitle.setTypeface(monocraft, Typeface.BOLD);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         tvTitle.setTextColor(t.ink);
         tvTitle.setLetterSpacing(0.08f);
-        box.addView(tvTitle);
+        titleCol.addView(tvTitle);
 
         TextView tvSub = new TextView(this);
         tvSub.setText(subtitle);
         tvSub.setTypeface(monocraft, Typeface.BOLD);
-        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         tvSub.setTextColor(t.accent);
-        tvSub.setLetterSpacing(0.12f);
-        tvSub.setPadding(0, dp(4), 0, dp(16));
-        box.addView(tvSub);
+        tvSub.setLetterSpacing(0.14f);
+        tvSub.setPadding(0, dp(3), 0, 0);
+        titleCol.addView(tvSub);
+        hdr.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView hint = new TextView(this);
+        hint.setText("BACK TO CLOSE");
+        hint.setTypeface(monocraft, Typeface.BOLD);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        hint.setTextColor(t.ink);
+        hint.setAlpha(0.45f);
+        hdr.addView(hint);
+
+        box.addView(hdr);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(t.dark ? 0x26FFFFFF : 0x1F000000);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dLp.setMargins(0, 0, 0, dp(16));
+        box.addView(divider, dLp);
 
         dlg.setContentView(box);
         Window win = dlg.getWindow();
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            win.setLayout(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT);
+            win.setLayout(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            win.setDimAmount(0.55f);
+            win.setDimAmount(0.62f);
         }
         return dlg;
+    }
+
+    private LinearLayout makeModalTile(final Dialog dlg, String glyph, String label, String sub,
+                                       int width, int height, final Runnable action) {
+        final ThemeSpec t = THEMES[themeIdx];
+        final LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(dp(16), dp(12), dp(14), dp(12));
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
+        lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+        tile.setLayoutParams(lp);
+
+        final TextView tvGlyph = new TextView(this);
+        tvGlyph.setText(glyph);
+        tvGlyph.setTypeface(monocraft, Typeface.BOLD);
+        tvGlyph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tile.addView(tvGlyph);
+
+        final TextView tvLabel = new TextView(this);
+        tvLabel.setText(label);
+        tvLabel.setTypeface(monocraft, Typeface.BOLD);
+        tvLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tvLabel.setPadding(0, dp(4), 0, dp(2));
+        tvLabel.setSingleLine(true);
+        tile.addView(tvLabel);
+
+        final TextView tvSub = new TextView(this);
+        tvSub.setText(sub);
+        tvSub.setTypeface(monocraft, Typeface.NORMAL);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        tvSub.setSingleLine(true);
+        tile.addView(tvSub);
+
+        styleTile(tile, tvGlyph, tvLabel, tvSub, t, false);
+        tile.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                styleTile(tile, tvGlyph, tvLabel, tvSub, THEMES[themeIdx], hasFocus);
+                float s = hasFocus ? 1.045f : 1f;
+                v.animate().scaleX(s).scaleY(s).translationZ(hasFocus ? dp(6) : 0f)
+                        .setDuration(130).setInterpolator(new DecelerateInterpolator()).start();
+            }
+        });
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dlg.dismiss();
+                if (action != null) action.run();
+            }
+        });
+        return tile;
+    }
+
+    private void styleTile(LinearLayout tile, TextView glyph, TextView label, TextView sub,
+                           ThemeSpec t, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        if (focused) {
+            bg.setColor(t.accent);
+            bg.setStroke(dp(2), t.ink);
+            glyph.setTextColor(Color.WHITE);
+            label.setTextColor(Color.WHITE);
+            sub.setTextColor(0xE8FFFFFF);
+        } else {
+            bg.setColor(t.dark ? 0xFF212725 : 0xFFE9E1D1);
+            bg.setStroke(dp(1), t.dark ? 0x33FFFFFF : 0x22000000);
+            glyph.setTextColor(t.accent);
+            label.setTextColor(t.ink);
+            sub.setTextColor(t.dark ? 0xAAEEEADA : 0xAA2A2C2A);
+        }
+        tile.setBackground(bg);
     }
 
     private void addModalButton(LinearLayout box, final Dialog dlg, String label, final Runnable action) {
         final ThemeSpec t = THEMES[themeIdx];
         final TextView btn = new TextView(this);
         btn.setText(label);
+        btn.setGravity(Gravity.CENTER);
         btn.setTypeface(monocraft, Typeface.BOLD);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        btn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btn.setLetterSpacing(0.10f);
+        btn.setPadding(dp(16), dp(10), dp(16), dp(10));
         btn.setFocusable(true);
         btn.setClickable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(8));
+        lp.setMargins(dp(5), dp(12), dp(5), 0);
         btn.setLayoutParams(lp);
         styleModalBtn(btn, t, false);
         btn.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 styleModalBtn(btn, THEMES[themeIdx], hasFocus);
-                v.animate().scaleX(hasFocus ? 1.03f : 1f).scaleY(hasFocus ? 1.03f : 1f)
+                v.animate().scaleX(hasFocus ? 1.025f : 1f).scaleY(hasFocus ? 1.025f : 1f)
                         .setDuration(120).start();
             }
         });
@@ -561,7 +661,7 @@ public class MainActivity extends Activity {
             bg.setStroke(dp(2), t.ink);
             btn.setTextColor(Color.WHITE);
         } else {
-            bg.setColor(t.dark ? 0xFF232927 : 0xFFEAE2D3);
+            bg.setColor(t.dark ? 0xFF1E2422 : 0xFFE5DCCB);
             bg.setStroke(dp(1), t.dark ? 0x33FFFFFF : 0x22000000);
             btn.setTextColor(t.ink);
         }
@@ -584,54 +684,77 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsDialog() {
-        final Dialog dlg = createThemedDialog("SETTINGS", "TIGGER का टीवी • QUICK SYSTEM MENU");
+        final Dialog dlg = createThemedDialog("SETTINGS", "TIGGER का टीवी • SYSTEM MENU", 590);
         LinearLayout box = (LinearLayout) ((ViewGroup) dlg.findViewById(android.R.id.content)).getChildAt(0);
-        addModalButton(box, dlg, "WI-FI & NETWORK", new Runnable() {
+
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(2);
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+
+        int tw = dp(256);
+        int th = dp(76);
+
+        grid.addView(makeModalTile(dlg, "[NET]", "WI-FI & NETWORK", "Connections & IP", tw, th, new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.network.NetworkActivity", Settings.ACTION_WIFI_SETTINGS);
             }
-        });
-        addModalButton(box, dlg, "DISPLAY & SOUNDS", new Runnable() {
+        }));
+        grid.addView(makeModalTile(dlg, "[GFX]", "DISPLAY & SOUNDS", "4K, HDR & audio", tw, th, new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.display_sounds.DisplayAndSoundsActivity", Settings.ACTION_DISPLAY_SETTINGS);
             }
-        });
-        addModalButton(box, dlg, "BLUETOOTH & REMOTES", new Runnable() {
+        }));
+        grid.addView(makeModalTile(dlg, "[BT+]", "BLUETOOTH & REMOTE", "Pair controllers", tw, th, new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.controllers_bluetooth_devices.ControllersAndBluetoothActivity", Settings.ACTION_BLUETOOTH_SETTINGS);
             }
-        });
-        addModalButton(box, dlg, "APPLICATIONS", new Runnable() {
+        }));
+        grid.addView(makeModalTile(dlg, "[APP]", "APPLICATIONS", "Manage & clear cache", tw, th, new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.applications.ApplicationsActivity", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS);
             }
-        });
-        addModalButton(box, dlg, "MY FIRE TV / DEVICE", new Runnable() {
+        }));
+        grid.addView(makeModalTile(dlg, "[DEV]", "MY FIRE TV", "Info, ADB & restart", tw, th, new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.device.DeviceActivity", Settings.ACTION_DEVICE_INFO_SETTINGS);
             }
-        });
-        addModalButton(box, dlg, "SWITCH THEME (BG: " + THEMES[themeIdx].name + ")", new Runnable() {
+        }));
+        grid.addView(makeModalTile(dlg, "[CLR]", "THEME: " + THEMES[themeIdx].name, "Cycle wallpaper & tint", tw, th, new Runnable() {
             @Override public void run() { cycleTheme(); }
-        });
+        }));
+
+        box.addView(grid);
         addModalButton(box, dlg, "CLOSE", null);
         dlg.show();
     }
 
     private void showPowerDialog() {
-        final Dialog dlg = createThemedDialog("POWER", "ACTIVE THEME: " + THEMES[themeIdx].name);
+        final Dialog dlg = createThemedDialog("POWER", "ACTIVE THEME: " + THEMES[themeIdx].name, 560);
         LinearLayout box = (LinearLayout) ((ViewGroup) dlg.findViewById(android.R.id.content)).getChildAt(0);
-        addModalButton(box, dlg, "SLEEP SCREEN (STANDBY)", new Runnable() {
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+
+        int tw = dp(156);
+        int th = dp(98);
+
+        row.addView(makeModalTile(dlg, "[ZZZ]", "SLEEP", "OLED black screen", tw, th, new Runnable() {
             @Override public void run() { enterSleep(); }
-        });
-        addModalButton(box, dlg, "RESTART / DEVICE OPTIONS", new Runnable() {
+        }));
+        row.addView(makeModalTile(dlg, "[RST]", "RESTART", "Device power menu", tw, th, new Runnable() {
             @Override public void run() {
                 openFireSetting("com.amazon.tv.settings.v2.tv.device.DeviceActivity", Settings.ACTION_DEVICE_INFO_SETTINGS);
             }
-        });
-        addModalButton(box, dlg, "RELOAD LAUNCHER", new Runnable() {
+        }));
+        row.addView(makeModalTile(dlg, "[RLD]", "RELOAD", "Refresh launcher", tw, th, new Runnable() {
             @Override public void run() { recreate(); }
-        });
+        }));
+
+        box.addView(row);
         addModalButton(box, dlg, "CANCEL", null);
         dlg.show();
     }
