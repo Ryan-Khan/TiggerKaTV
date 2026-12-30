@@ -207,11 +207,12 @@ public class MainActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setClipChildren(false);
         scroll.setClipToPadding(false);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(56), dp(42), dp(56), dp(52));
+        content.setPadding(dp(60), dp(42), dp(60), dp(56));
         content.setClipChildren(false);
         content.setClipToPadding(false);
 
@@ -309,8 +310,8 @@ public class MainActivity extends Activity {
         Set<String> shownPkgs = new HashSet<String>();
         shownPkgs.add(getPackageName());
 
-        int cardW = dp(166);
-        int cardH = dp(93);
+        int cardW = dp(164);
+        int cardH = dp(92);
         int gap = dp(12);
 
         GridLayout heroDock = new GridLayout(this);

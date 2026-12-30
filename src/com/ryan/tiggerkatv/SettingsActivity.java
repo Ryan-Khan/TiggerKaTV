@@ -228,7 +228,7 @@ public class SettingsActivity extends Activity {
         titleCol.addView(titleView);
 
         subView = new TextView(this);
-        subView.setText("TIGGER का टीवी • v3.1");
+        subView.setText("TIGGER का टीवी • v3.2");
         subView.setTypeface(hindiFont, Typeface.BOLD);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleCol.addView(subView);
@@ -248,11 +248,11 @@ public class SettingsActivity extends Activity {
 
         sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setPadding(dp(12), dp(12), dp(12), dp(12));
+        sidebar.setPadding(dp(14), dp(14), dp(14), dp(14));
         sidebar.setClipChildren(false);
         sidebar.setClipToPadding(false);
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(dp(224), ViewGroup.LayoutParams.MATCH_PARENT);
-        sbLp.setMargins(0, 0, dp(20), 0);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(dp(230), ViewGroup.LayoutParams.MATCH_PARENT);
+        sbLp.setMargins(0, 0, dp(22), 0);
         body.addView(sidebar, sbLp);
 
         for (int i = 0; i < NAV_KEYS.length; i++) {
@@ -309,9 +309,11 @@ public class SettingsActivity extends Activity {
         rightScroll.setVerticalScrollBarEnabled(false);
         rightScroll.setFillViewport(true);
         rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        rightScroll.setClipChildren(false);
+        rightScroll.setClipToPadding(false);
         rightPanel = new LinearLayout(this);
         rightPanel.setOrientation(LinearLayout.VERTICAL);
-        rightPanel.setPadding(dp(24), dp(20), dp(24), dp(34));
+        rightPanel.setPadding(dp(28), dp(22), dp(28), dp(40));
         rightPanel.setClipChildren(false);
         rightPanel.setClipToPadding(false);
         rightScroll.addView(rightPanel);
@@ -503,9 +505,9 @@ public class SettingsActivity extends Activity {
             card.setFocusable(true);
             card.setClickable(true);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = dp(268);
+            lp.width = dp(248);
             lp.height = dp(108);
-            lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+            lp.setMargins(dp(7), dp(7), dp(7), dp(7));
             card.setLayoutParams(lp);
 
             LinearLayout top = new LinearLayout(this);
@@ -1023,7 +1025,7 @@ public class SettingsActivity extends Activity {
         row.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(7));
+        lp.setMargins(dp(5), 0, dp(5), dp(8));
         row.setLayoutParams(lp);
 
         TextView k = new TextView(this);
@@ -1052,7 +1054,7 @@ public class SettingsActivity extends Activity {
         row.setClickable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(7));
+        lp.setMargins(dp(5), 0, dp(5), dp(8));
         row.setLayoutParams(lp);
 
         final TextView tvTag = new TextView(this);
@@ -1087,7 +1089,7 @@ public class SettingsActivity extends Activity {
         row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 styleActionRow(row, tvTag, tvTitle, tvSub, badge, THEMES[themeIdx], hasFocus);
-                v.animate().scaleX(hasFocus ? 1.02f : 1f).scaleY(hasFocus ? 1.02f : 1f).setDuration(105).start();
+                v.animate().scaleX(hasFocus ? 1.015f : 1f).scaleY(hasFocus ? 1.015f : 1f).setDuration(105).start();
             }
         });
         row.setOnClickListener(new View.OnClickListener() {
