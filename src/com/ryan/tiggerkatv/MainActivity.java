@@ -507,8 +507,10 @@ public class MainActivity extends Activity {
         sub.setLetterSpacing(0.22f);
         sub.setTextColor(t.ink);
         sub.setAlpha(0.65f);
+        sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(10), 0, dp(28));
-        center.addView(sub);
+        center.addView(sub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Chunky pixel-style loading track + animated fill bar
         FrameLayout track = new FrameLayout(this);
